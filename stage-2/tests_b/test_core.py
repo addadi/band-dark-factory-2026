@@ -374,5 +374,35 @@ class ReplayTest(Base):
         self.assertEqual(core.list_couriers(r), core.list_couriers(self.st))
 
 
+class PolicyDeltaTest(Base):
+    def test_policy_changes_journal_as_diffs(self):
+        st = self.st
+        snap = json.loads(json.dumps(st.to_doc()))
+        st.take_changes()
+        deltas = []
+        st.policy["plans"] = {"c1": [S("o1", "pickup")], "c2": []}
+        st.policy["dep"] = {"c1": 5}
+        deltas.append(st.take_changes())
+        st.policy["plans"]["c1"].append(S("o1", "dropoff"))      # in-place change of one courier
+        deltas.append(st.take_changes())
+        self.assertEqual(deltas[-1]["policy_d"], {"set": {}, "del": [], "sub": {
+            "plans": {"set": {"c1": [S("o1", "pickup"), S("o1", "dropoff")]}, "del": []}}})
+        del st.policy["plans"]["c2"]
+        st.policy["dep"] = 7                                      # dict -> scalar
+        st.policy["x"] = [1]
+        deltas.append(st.take_changes())
+        del st.policy["x"]
+        deltas.append(st.take_changes())
+        self.assertEqual(st.take_changes()["policy_d"], {"set": {}, "del": [], "sub": {}})
+        r = core.State.from_doc(snap)
+        for d in deltas:
+            r.apply_changes(json.loads(json.dumps(d)))
+        self.assertEqual(r.policy, st.policy)
+        self.assertEqual(r.policy, {"plans": {"c1": [S("o1", "pickup"), S("o1", "dropoff")]}, "dep": 7})
+        # replay of a replayed state keeps diffing correctly
+        r.policy["dep"] = 8
+        self.assertEqual(r.take_changes()["policy_d"]["set"], {"dep": 8})
+
+
 if __name__ == "__main__":
     unittest.main()

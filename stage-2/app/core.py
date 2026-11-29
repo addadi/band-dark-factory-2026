@@ -101,6 +101,7 @@ class State:
         self._dirty_p = {}
         self._lmark = 0
         self._before = {}
+        self._ppol = {}  # the policy as of the last take_changes (journal deltas carry only what changed)
 
     # ---- indexes -------------------------------------------------------
     def _reindex(self):
@@ -184,6 +185,7 @@ class State:
         st.pay = {k: int(v) for k, v in doc.get("pay", {}).items()}
         st._reindex()
         st._lmark = len(st.ledger)
+        st._ppol = _jcopy(st.policy)
         return st
 
     def take_changes(self):
@@ -194,13 +196,49 @@ class State:
             "ledger": [dict(e) for e in self.ledger[self._lmark:]],
             "order_seq": self.order_seq,
             "max_at": self.max_at,
-            "policy": _jcopy(self.policy),
+            "policy_d": self._policy_diff(),
         }
         self._dirty_o = {}
         self._dirty_c = {}
         self._dirty_p = {}
         self._lmark = len(self.ledger)
         return d
+
+    def _policy_diff(self):
+        """What changed in st.policy since the last take, two levels deep:
+        {"set": {key: value}, "del": [key], "sub": {key: {"set": {subkey: value}, "del": [subkey]}}}."""
+        prev, cur = self._ppol, self.policy
+        out = {"set": {}, "del": [k for k in prev if k not in cur], "sub": {}}
+        for k, v in cur.items():
+            if k in prev and prev[k] == v:
+                continue
+            pv = prev.get(k)
+            if isinstance(v, dict) and isinstance(pv, dict):
+                sub = {"set": {sk: _jcopy(sv) for sk, sv in v.items() if sk not in pv or pv[sk] != sv},
+                       "del": [sk for sk in pv if sk not in v]}
+                out["sub"][k] = sub
+                for sk in sub["del"]:
+                    del pv[sk]
+                pv.update(_jcopy(sub["set"]))
+            else:
+                out["set"][k] = _jcopy(v)
+                prev[k] = _jcopy(v)
+        for k in out["del"]:
+            del prev[k]
+        return out
+
+    @staticmethod
+    def _apply_policy_diff(pol, d):
+        for k in d["del"]:
+            pol.pop(k, None)
+        for k, v in d["set"].items():
+            pol[k] = _jcopy(v)
+        for k, sub in d["sub"].items():
+            tgt = pol.setdefault(k, {})
+            for sk in sub["del"]:
+                tgt.pop(sk, None)
+            for sk, sv in sub["set"].items():
+                tgt[sk] = _jcopy(sv)
 
     def apply_changes(self, delta):
         self.max_at = int(delta["max_at"])
@@ -220,7 +258,12 @@ class State:
             self.pay[oid] = int(v)
         for e in delta["ledger"]:
             self._add_ledger(dict(e))
-        self.policy = _jcopy(delta["policy"])
+        if "policy_d" in delta:
+            self._apply_policy_diff(self.policy, delta["policy_d"])
+            self._apply_policy_diff(self._ppol, delta["policy_d"])
+        else:
+            self.policy = _jcopy(delta["policy"])
+            self._ppol = _jcopy(self.policy)
         self._lmark = len(self.ledger)
         self._dirty_o = {}
         self._dirty_c = {}
