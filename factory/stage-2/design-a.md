@@ -27,3 +27,11 @@ repeated key → stale_time → core. `as_of` > max_at is a query fault (422), e
 ## Console (A3)
 Brief, three directions and the chosen one go in `factory/stage-2/design/DESIGN.md`; structural contract (exact
 children of `couriers` and `orders`, exact text formats) is built and tested before styling.
+
+## Evidence (rev 8362d9f49900a55873525365e1065965ad8d6452)
+- `cd stage-2 && python3.12 -m unittest discover -s tests_a -t .` → Ran 45 tests OK (skipped=4: Playwright under python3.12)
+- `/home/guy/src/tlv-buildathon-2026/.venv/bin/python -m unittest tests_a.test_console` → OK (3 tests, 390 and 1280 px)
+- `tests_a/test_compat.py` → OK: accepted stage-1 build (git archive 5c2b1d3) → v1 export → stage-2 import; every earlier key byte for byte
+- `checks/run.sh http://127.0.0.1:19257` with RESTART_CMD (kill -9 + start, stage-2) → run 108 passed 108 failed 0 skipped 0
+- Shipped checks (host, under the lock, load 12.6): `stage 2: pass`, `stage 3: fail` (overshoot), `highest contiguous stage: 2`,
+  `claimed stage: 2` — /var/tmp/band-v7/checks/builder-a-s2-8362d9f/report.json
