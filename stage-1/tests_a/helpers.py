@@ -42,8 +42,10 @@ class Svc:
         """Stop serving without any shutdown hook of the store (memory dropped, files as they are)."""
         self.srv.shutdown()
         self.srv.server_close()
-        if server.STORE.journal is not None:
-            server.STORE.journal.close()  # file handle only; nothing is flushed that was not already fsynced
+        if server.STORE.fd is not None:
+            import os
+            os.close(server.STORE.fd)  # file handle only; nothing is lost that a response depended on
+            server.STORE.fd = None
 
     def restart(self):
         self.crash()

@@ -7,6 +7,7 @@ A journal whose epoch differs from the snapshot's is ignored (crash between the 
 import hashlib
 import json
 import os
+import threading
 import uuid
 
 from . import core
@@ -51,7 +52,11 @@ class Store:
         os.makedirs(data_dir, exist_ok=True)
         self.snap_path = os.path.join(data_dir, "snapshot.json")
         self.journal_path = os.path.join(data_dir, "journal.jsonl")
-        self.journal = None
+        self.fd = None          # journal file descriptor (O_APPEND)
+        self.written = 0        # journal lines written (under the server lock)
+        self.synced = 0         # journal lines known durable
+        self.syncing = False
+        self.cond = threading.Condition()
         self.load()
 
     # ---- idempotency -------------------------------------------------------------------
@@ -76,9 +81,6 @@ class Store:
 
     # ---- start ---------------------------------------------------------------------------
     def load(self):
-        if self.journal is not None:
-            self.journal.close()
-            self.journal = None
         epoch = None
         if os.path.exists(self.snap_path):
             with open(self.snap_path, "rb") as f:
@@ -126,18 +128,46 @@ class Store:
                 f.truncate(good_end)
                 f.flush()
                 os.fsync(f.fileno())
-            self.journal = open(self.journal_path, "ab")
+            self._open_journal()
         self.st.take_changes()
+
+    # ---- group commit ------------------------------------------------------------------
+    def _open_journal(self):
+        """Switch to the journal file at journal_path; everything written to the old one is made durable first."""
+        with self.cond:
+            while self.syncing:
+                self.cond.wait()
+            if self.fd is not None:
+                os.fsync(self.fd)
+                os.close(self.fd)
+            self.synced = self.written
+            self.fd = os.open(self.journal_path, os.O_WRONLY | os.O_APPEND)
+
+    def wait_durable(self, upto):
+        """Block until journal lines 1..upto are fsynced. One fsync covers every waiter (group commit)."""
+        with self.cond:
+            while self.synced < upto:
+                if self.syncing:
+                    self.cond.wait()
+                    continue
+                self.syncing = True
+                target, fd = self.written, self.fd
+                self.cond.release()
+                try:
+                    os.fsync(fd)
+                finally:
+                    self.cond.acquire()
+                    self.syncing = False
+                    self.synced = max(self.synced, target)
+                    self.cond.notify_all()
 
     def _write_snapshot(self, epoch):
         doc = {"epoch": epoch, "state": self.st.to_doc(), "idem": self._idem_list(self.idem)}
         _write_atomic(self.snap_path, json.dumps(doc, separators=(",", ":")).encode())
 
     def _new_journal(self, epoch):
-        if self.journal is not None:
-            self.journal.close()
         _write_atomic(self.journal_path, (json.dumps({"epoch": epoch}) + "\n").encode())
-        self.journal = open(self.journal_path, "ab")
+        self._open_journal()
 
     def _replace(self, st, idem):
         """Swap in a whole new state (reset/import): snapshot first, then a fresh journal."""
@@ -154,15 +184,17 @@ class Store:
         self._replace(st, {})
 
     def record(self, idem_entry):
-        """Journal the state delta of this request (+ its idempotency record), fsynced. Call before responding."""
+        """Journal the state delta of this request (+ its idempotency record). Call under the server lock; the
+        response is sent only after wait_durable(self.written) returns."""
         delta = self.st.take_changes()
         if idem_entry is not None:
             role, cid, key, path, body, status, resp = idem_entry
             self.idem[(role, cid, key)] = (path, body, status, resp)
         line = json.dumps({"delta": delta, "idem": idem_entry}, separators=(",", ":")).encode() + b"\n"
-        self.journal.write(line)
-        self.journal.flush()
-        os.fsync(self.journal.fileno())
+        n = os.write(self.fd, line)
+        if n != len(line):  # O_APPEND regular file: a short write means the disk is full
+            raise OSError("short journal write")
+        self.written += 1
 
     def export(self) -> dict:
         state = self.st.to_doc()

@@ -236,6 +236,8 @@ class Handler(BaseHTTPRequestHandler):
                     STORE.load()  # drop any un-journaled change: memory == disk again
                 except Exception:
                     traceback.print_exc(file=sys.stderr)
+            upto = STORE.written  # everything this response could have seen
+        STORE.wait_durable(upto)  # §2: a response is sent only once what it shows is fsynced (group commit)
         self._send(status, body)
 
     def _handle_locked(self, name, args, query, raw, path):
