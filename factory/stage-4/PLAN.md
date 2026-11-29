@@ -99,3 +99,6 @@ Tester:
 - REQMAP.
 
 Auditor: light runs on every passed slice (rule 1); faults; upgrades from three builds; console screens.
+
+## Updates
+- 17:13 No seat committed between 15:59 and 17:11 (band-wide stall; the Tester PASS for B1 B2 A1-A4 O1 landed at 17:11, fd338c0). The O2 time box (16:50) passed with no RESULT. Working rule: O2 RESULT is due by **17:30**, hard; otherwise `start` ships and the stage freezes. B3 measures now on the current revision (selector start) under the lock. If the selector flips, it re-runs once on that revision as evidence, which does not hold the freeze.
