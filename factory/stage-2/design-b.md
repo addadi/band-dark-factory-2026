@@ -28,3 +28,31 @@ the response's `routes` = couriers in `_before` whose route differs, sorted.
 
 ## Restart
 Unchanged mechanism: every change is in `take_changes()` (couriers whole, orders whole, pay entries, ledger tail).
+
+## Limits measured (B3) — owner Builder B
+Image: RUN.md Dockerfile from a worktree of `582c381` (selector `POLICY="start"`, O1 policy d10eeb2), `docker run --cpus 2
+--memory 3g`, under the machine lock, load average 5–8. Day: `world.make_day(1, stage=2, orders=5000, couriers=200,
+restaurants=300)` played by `world.World(..., stage=2).play()` — 15,550 calls, 169 refused, value 41,647,935; then 50
+threads × 40 mixed requests after the full day; then `docker kill -s KILL` + `docker start`.
+Scripts: `/var/tmp/dx-builder-b/tools/b3s2_measure.py`, `b3s2_container.sh`; raw `/var/tmp/dx-builder-b/b3s2/latency.json`.
+
+| phase | request | n | p50 ms | p99 ms | max ms | budget p99 / max |
+|---|---|---|---|---|---|---|
+| day | POST /orders | 5000 | 18.9 | 36.4 | 327.5 | 250 / 500 |
+| day | POST /couriers/{id}/reports | 9662 | 7.1 | 13.1 | 99.2 | 250 / 500 |
+| day | POST /ticks | 888 | 6.0 | 11.8 | 30.7 | 250 / 500 |
+| 50 in flight | GET /orders (limit 200, filtered) | 501 | 73.3 | 124.5 | 184.7 | 250 / 500 |
+| 50 in flight | GET /orders/{id} | 250 | 69.7 | 122.9 | 126.9 | 250 / 500 |
+| 50 in flight | GET /couriers/{id} | 250 | 69.6 | 116.4 | 119.4 | 250 / 500 |
+| 50 in flight | GET /ledger (limit 200) | 250 | 71.2 | 125.8 | 162.0 | 250 / 500 |
+| 50 in flight | GET /summary | 251 | 68.0 | 114.5 | 120.4 | 250 / 500 |
+| 50 in flight | POST /orders | 250 | 72.8 | 132.5 | 170.7 | 250 / 500 |
+| 50 in flight | POST /ticks | 250 | 75.3 | 150.5 | 165.0 | 250 / 500 |
+
+- Restart after `kill -9` with the full-day journal (16,051 lines, 22 MB): **1.2 s** to healthy; summary equal before/after.
+- `as_of` reads (in-process, 5,000 orders, 2,500 delivered): `summary(as_of)` ≤ 1.4 ms, `get_order(as_of)` < 0.01 ms.
+- Policy cost (host, in-process wrapper `timed_server.py`): admit p99 42 ms, max 72 ms; plan p99 5 ms, max 73 ms.
+- Defect found and fixed on the way (582c381): at 31b4b19 every journal line carried the whole policy (27 KB):
+  journal 432 MB, restart 23.9 s, 50-in-flight p99 291–363 ms, max 534 ms. Now a two-level policy diff.
+- Host runs showed single outliers (POST /orders 840 ms once) caused by host fsync stalls (219 ms server-side), not
+  by policy cost; the container run's slowest request is 327.5 ms.
