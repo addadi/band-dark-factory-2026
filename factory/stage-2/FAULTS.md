@@ -30,3 +30,9 @@ Catch rate 14/18 (the survivors below).
 - g18 (§Routes): `GET /couriers` is in `courier_id` order. The suite's reset lists couriers already sorted. Behaviour: reset with couriers listed out of order (`c10`, `c2`, `c1`) → `GET /couriers` returns `c1`, `c10`, `c2` (string order); the console rows likewise.
 - g02 (guard step 2, "on its way keeps its next stop"): equivalent for `policy_start` (it only appends); recheck when `policy_opt` ships.
 - g11 (core float capacity): equivalent — `validate.py` rejects it first (probe2: reset capacity 2.0 → 422).
+
+## Re-run after R13 (checks commit 5982597d6faf7c404ff967aa7a5f9bac2b76ca91)
+- g15 detected: PAY.6 fails on the g15 build (courier part 800 vs 860); PAY.6 and CAPA.5 pass on app 8362d9f.
+- g18 equivalent: `server.py` sorts the courier ids itself (`GET /couriers` handler, line 152), so the core's order is not observable over HTTP — confirmed in the g18 copy.
+
+Catch rate: 15/18 detected; 3 equivalent (g02, g11, g18); no open survivor.
