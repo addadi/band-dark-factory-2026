@@ -1,0 +1,155 @@
+[
+ {
+  "id": "f01",
+  "rank": 1,
+  "clause": "\u00a71.4/R2",
+  "file": "app/core.py",
+  "pattern": "\\[\"promised_by\"\\] <= at",
+  "repl": "[\"promised_by\"] < at",
+  "why": "guard acts on promised_by < at (equality missed)"
+ },
+ {
+  "id": "f02",
+  "rank": 2,
+  "clause": "\u00a71.1-1.3",
+  "file": "app/core.py",
+  "pattern": "if cid in used_c or oid in used_o:\\n            continue",
+  "repl": "pass",
+  "why": "run_dispatch no longer drops a repeated courier/order (defence in depth; reachable only through a faulty policy)"
+ },
+ {
+  "id": "f03",
+  "rank": 3,
+  "clause": "\u00a73",
+  "file": "app/server.py",
+  "pattern": "if at < st\\.max_at:",
+  "repl": "if at <= st.max_at:",
+  "why": "stale test refuses equal at"
+ },
+ {
+  "id": "f04",
+  "rank": 4,
+  "clause": "\u00a710",
+  "file": "app/server.py",
+  "pattern": "if p_path == path and p_body == body_c:",
+  "repl": "if p_path == path:",
+  "why": "same key + other body replays instead of 409"
+ },
+ {
+  "id": "f05",
+  "rank": 5,
+  "clause": "\u00a710",
+  "file": "app/server.py",
+  "pattern": "prev = store\\.idem_get\\(role, cid, key\\)",
+  "repl": "prev = store.idem_get(role, cid, key) or next((v for k, v in store.idem.items() if k[2] == key), None)",
+  "why": "idempotency key global, not caller-scoped"
+ },
+ {
+  "id": "f06",
+  "rank": 6,
+  "clause": "\u00a72/\u00a710",
+  "file": "app/store.py",
+  "pattern": "self\\.idem\\[\\(it\\[0\\], it\\[1\\], it\\[2\\]\\)\\] = \\(it\\[3\\], it\\[4\\], it\\[5\\], it\\[6\\]\\)",
+  "repl": "pass",
+  "why": "journal replay on start drops idempotency records"
+ },
+ {
+  "id": "f07",
+  "rank": 7,
+  "clause": "\u00a79",
+  "file": "app/core.py",
+  "pattern": "courier = min\\(600 \\+ 10 \\* blocks, price - restaurant\\)",
+  "repl": "courier = 600 + 10 * blocks",
+  "why": "split: courier cap min() dropped"
+ },
+ {
+  "id": "f08",
+  "rank": 8,
+  "clause": "\u00a79",
+  "file": "app/core.py",
+  "pattern": "if late <= 1800:",
+  "repl": "if late < 1800:",
+  "why": "value: late==1800 treated as very late"
+ },
+ {
+  "id": "f09",
+  "rank": 9,
+  "clause": "\u00a77",
+  "file": "app/core.py",
+  "pattern": "if at < o\\[\"ready_at\"\\]:",
+  "repl": "if at <= o[\"ready_at\"]:",
+  "why": "picked_up refused at at == ready_at"
+ },
+ {
+  "id": "f10",
+  "rank": 10,
+  "clause": "\u00a77",
+  "file": "app/core.py",
+  "pattern": "if c\\[\"status\"\\] != need:",
+  "repl": "if False:",
+  "why": "wrong_state never raised"
+ },
+ {
+  "id": "f11",
+  "rank": 11,
+  "clause": "\u00a711",
+  "file": "app/store.py",
+  "pattern": "doc\\[\"checksum\"\\] != _checksum\\(doc\\[\"state\"\\], doc\\[\"idem\"\\]\\)",
+  "repl": "False",
+  "why": "import skips checksum verification"
+ },
+ {
+  "id": "f12",
+  "rank": 12,
+  "clause": "\u00a75/R1",
+  "file": "app/server.py",
+  "pattern": "args\\[0\\] != cid:",
+  "repl": "False:",
+  "why": "courier may read/report for another courier"
+ },
+ {
+  "id": "f13",
+  "rank": 13,
+  "clause": "\u00a76",
+  "file": "app/core.py",
+  "pattern": "dropoff\\) \\+ 900,",
+  "repl": "dropoff) + 600,",
+  "why": "promised_by margin 600 instead of 900"
+ },
+ {
+  "id": "f14",
+  "rank": 14,
+  "clause": "\u00a79",
+  "file": "app/core.py",
+  "pattern": "start \\+ limit < len\\(st\\.ledger\\)",
+  "repl": "start + limit <= len(st.ledger)",
+  "why": "ledger has_more off by one"
+ },
+ {
+  "id": "f15",
+  "rank": 15,
+  "clause": "\u00a77/\u00a78",
+  "file": "app/core.py",
+  "pattern": "dispatches = run_dispatch\\(st, at\\)\\n    return 200, \\{\"courier\"",
+  "repl": "dispatches = run_dispatch(st, at) if event != \"delivered\" else []\n    return 200, {\"courier\"",
+  "why": "delivered response never dispatches (guard/policy skipped on delivered)"
+ },
+ {
+  "id": "f16",
+  "rank": 16,
+  "clause": "\u00a76",
+  "file": "app/core.py",
+  "pattern": "if len\\(out\\) == limit:",
+  "repl": "if len(out) > limit:",
+  "why": "orders has_more never true / limit ignored"
+ },
+ {
+  "id": "f17",
+  "rank": 17,
+  "clause": "\u00a73",
+  "file": "app/core.py",
+  "pattern": "    st\\.max_at = at\\n    dispatches = run_dispatch\\(st, at\\)\\n    return 201",
+  "repl": "    dispatches = run_dispatch(st, at)\n    return 201",
+  "why": "order acceptance does not raise highest at"
+ }
+]
