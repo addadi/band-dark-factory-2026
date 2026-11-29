@@ -5,3 +5,7 @@
 - S1 gate: a shell `PORT` env var leaked into my script variable and clashed with another process's port — use script-private names (AUD_PORT). Probes that compare exports must run before any replay/stale probe (stale refusals are stored per R4).
 - Scenario sizes must copy the Optimizer's lab sizes exactly (customers=5 for "small") or values will not match; the whole fault+probe+scenario gate fits in ~6 minutes when S12 is left out of fault runs (12 s per fault).
 - Next stage: write fault patterns while slices land, and compare simulator `/summary` value with VALUE.md at the first gate run.
+- S2 gate: a copied folder carries stale docs — RUN.md still said stage-1 (found by reading the file in the clean worktree, not by any check). At every gate: `diff` the new stage's RUN.md/Dockerfile against the previous stage first, and run the RUN.md command itself.
+- `git add <dir>` swept a __pycache__ into the repo: add explicit files only, or run python with -B / PYTHONDONTWRITEBYTECODE.
+- plant.py/faultrun.sh need the suite sections named per stage (S12 simulator days and CON console tests cost ~40 s each: leave them out of fault runs); a fault that survives the suite can still be visible with a 30-line own check (polrestart.py) — send such survivors with the exact behaviour to compare.
+- Next stage: plant faults on the new journal/store lines the first hour, not at the gate.
