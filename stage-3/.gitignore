@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.log
+data/
+.pytest_cache/
+*.sqlite
+*.jsonl
