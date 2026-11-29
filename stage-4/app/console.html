@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispatch console</title>
+<style>
+:root {
+  --paper: #f6f3ec; --sheet: #fffdf8; --ink: #1f2328; --muted: #5c6370; --rule: #d9d3c7; --accent: #b4441c;
+  --idle: #5c6370; --pickup: #9a5b00; --dropoff: #1d6b45;
+  --placed: #5c6370; --dispatched: #9a5b00; --picked: #1d4f91; --delivered: #1d6b45; --error: #a3221b;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --radius: 6px;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 14px/1.45 var(--sans); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); padding: var(--s4) var(--s5);
+  border-bottom: 1px solid var(--rule); background: var(--sheet); }
+.brand { display: flex; align-items: baseline; gap: var(--s2); margin-right: auto; }
+.brand b { font-size: 20px; letter-spacing: .02em; }
+.stamp { font: 600 11px/1 var(--mono); color: var(--accent); border: 1.5px solid var(--accent); border-radius: 3px;
+  padding: 3px 5px; text-transform: uppercase; letter-spacing: .08em; transform: rotate(-2deg); }
+.tokenbar { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
+.tokenbar label { color: var(--muted); font-size: 12px; }
+input, select, button { font: inherit; color: inherit; }
+input[type=text] { width: 16rem; padding: var(--s2) var(--s3); border: 1px solid var(--rule); border-radius: var(--radius);
+  background: #fff; font-family: var(--mono); }
+button { padding: var(--s2) var(--s4); border-radius: var(--radius); border: 1px solid var(--ink); background: var(--sheet);
+  cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+main { padding: var(--s5); max-width: 1400px; margin: 0 auto; }
+.banner { border: 1px solid var(--error); color: var(--error); background: #fbeceb; border-radius: var(--radius);
+  padding: var(--s3) var(--s4); margin-bottom: var(--s4); font-weight: 600; }
+.statusline { color: var(--muted); font-size: 12px; margin: 0 0 var(--s4); min-height: 1.45em; }
+.hint { color: var(--muted); padding: var(--s6) 0; text-align: center; }
+.summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--rule);
+  border: 1px solid var(--rule); border-radius: var(--radius); overflow: hidden; margin-bottom: var(--s2); }
+.fig { background: var(--sheet); padding: var(--s3) var(--s4); }
+.fig span { display: block; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+.fig output { display: block; font: 600 28px/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+.totals { color: var(--muted); font: 12px var(--mono); margin-bottom: var(--s5); }
+.cols { display: grid; grid-template-columns: 3fr 2fr; gap: var(--s5); align-items: start; }
+section.panel { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius); }
+.panel h2 { font-size: 16px; margin: 0; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--rule);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.panel h2 small { color: var(--muted); font-weight: 400; font-size: 12px; }
+.row { display: grid; gap: var(--s1) var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px dashed var(--rule); }
+.row:last-child { border-bottom: 0; }
+.courier { grid-template-columns: 5.5rem 7rem 6.5rem 6.5rem 1fr; align-items: center; }
+.shift { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
+.order { grid-template-columns: 6rem 7rem 3.5rem 1fr; align-items: center; }
+.order .meta { text-align: right; white-space: nowrap; }
+.id { font: 600 14px var(--mono); }
+.gauge { display: inline-flex; gap: 3px; vertical-align: middle; margin-right: var(--s2); }
+.gauge i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--ink); }
+.gauge i.on { background: var(--ink); }
+.load { font: 13px var(--mono); }
+.badge { display: inline-block; justify-self: start; white-space: nowrap; font: 600 12px/1 var(--mono); padding: 4px 6px; border-radius: 3px; border: 1px solid currentColor; }
+.st-idle { color: var(--idle); } .st-to_pickup { color: var(--pickup); } .st-to_dropoff { color: var(--dropoff); }
+.st-placed { color: var(--placed); } .st-dispatched { color: var(--dispatched); }
+.st-picked_up { color: var(--picked); } .st-delivered { color: var(--delivered); }
+.route { font: 12.5px/1.6 var(--mono); background: repeating-linear-gradient(90deg, transparent 0 6px, var(--rule) 6px 7px) bottom/100% 1px no-repeat;
+  padding-bottom: 2px; word-break: break-word; }
+.route:empty::before { content: "—"; color: var(--muted); }
+.cour { font: 13px var(--mono); }
+.meta { color: var(--muted); font: 12px var(--mono); }
+.empty { color: var(--muted); padding: var(--s4); }
+select { padding: var(--s1) var(--s2); border: 1px solid var(--rule); border-radius: var(--radius); background: #fff; }
+[hidden] { display: none !important; }
+@media (max-width: 899px) {
+  header { padding: var(--s3) var(--s4); }
+  .tokenbar { width: 100%; }
+  .tokenbar input[type=text] { flex: 1 1 100%; width: auto; }
+  main { padding: var(--s4); }
+  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fig output { font-size: 22px; }
+  .cols { grid-template-columns: 1fr; }
+  .courier { grid-template-columns: auto auto auto 1fr; }
+  .courier .route { grid-column: 1 / -1; }
+  .order { grid-template-columns: auto auto 1fr; }
+  .order .meta { grid-column: 1 / -1; text-align: left; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><b>Dispatch</b><span class="stamp">ops console</span></div>
+  <form class="tokenbar" id="tokenform" autocomplete="off">
+    <label for="token">Ops token</label>
+    <input id="token" type="text" data-testid="console-token" spellcheck="false" autocomplete="off">
+    <button type="submit" class="primary" data-testid="console-open" id="open">Open</button>
+    <button type="button" data-testid="console-refresh" id="refresh" disabled>Refresh</button>
+  </form>
+</header>
+<main>
+  <div class="banner" role="alert" data-testid="console-error" id="error" hidden></div>
+  <p class="statusline" id="status" aria-live="polite"></p>
+  <p class="hint" id="locked">Enter the ops token and open the day.</p>
+  <div id="day" hidden>
+    <div class="summary" id="summary"></div>
+    <div class="totals" id="totals"></div>
+    <div class="cols">
+      <section class="panel" aria-labelledby="h-couriers">
+        <h2 id="h-couriers">Couriers <small id="courier-count"></small></h2>
+        <div data-testid="couriers" id="couriers"></div>
+        <p class="empty" id="couriers-empty" hidden>No couriers in this day.</p>
+      </section>
+      <section class="panel" aria-labelledby="h-orders">
+        <h2 id="h-orders"><span>Orders <small id="order-count"></small></span>
+          <span><label for="filter" class="meta">Status </label>
+          <select id="filter" data-testid="orders-status">
+            <option value="">every order</option>
+            <option value="placed">placed</option>
+            <option value="dispatched">dispatched</option>
+            <option value="picked_up">picked_up</option>
+            <option value="delivered">delivered</option>
+          </select></span></h2>
+        <div data-testid="orders" id="orders"></div>
+        <p class="empty" id="orders-empty" hidden></p>
+      </section>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs, text) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "testid") e.setAttribute("data-testid", v); else e.setAttribute(k, v);
+  }
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+let opened = false;
+let seq = 0;
+
+function clearDay() {
+  opened = false;
+  $("summary").replaceChildren();
+  $("totals").textContent = "";
+  $("couriers").replaceChildren();
+  $("orders").replaceChildren();
+  $("courier-count").textContent = "";
+  $("order-count").textContent = "";
+  $("couriers-empty").hidden = true;
+  $("orders-empty").hidden = true;
+  $("day").hidden = true;
+  $("refresh").disabled = true;
+}
+
+function showError(msg) {
+  clearDay();
+  $("locked").hidden = false;
+  $("error").textContent = msg;
+  $("error").hidden = false;
+}
+
+async function get(path, token) {
+  const r = await fetch(path, { headers: { "Authorization": "Bearer " + token }, cache: "no-store" });
+  let body = null;
+  try { body = await r.json(); } catch (e) { body = null; }
+  return { status: r.status, body };
+}
+
+function figure(label, testid, value) {
+  const f = el("div", { class: "fig" });
+  f.append(el("span", {}, label), el("output", { testid }, String(value)));
+  return f;
+}
+
+function renderSummary(s) {
+  $("summary").replaceChildren(
+    figure("At (s)", "summary-at", s.at), figure("Accepted", "summary-accepted", s.accepted),
+    figure("Delivered", "summary-delivered", s.delivered), figure("Value (ag.)", "summary-value", s.value));
+  $("totals").textContent = "restaurants " + s.restaurant_total + " · couriers " + s.courier_total +
+    " · platform " + s.platform_total;
+}
+
+function routeText(route) {
+  return route.map((s) => s.action + " " + s.order_id).join(" > ");
+}
+
+function renderCouriers(list) {
+  const rows = list.map((c) => {
+    const held = c.order_ids.length;
+    const row = el("div", { class: "row courier", testid: "courier-" + c.courier_id });
+    const gauge = el("span", { class: "gauge", "aria-hidden": "true" });
+    for (let i = 0; i < c.capacity; i++) gauge.append(el("i", { class: i < held ? "on" : "" }));
+    const load = el("span", { class: "load" });
+    load.append(gauge, el("span", { testid: "courier-" + c.courier_id + "-load" }, held + "/" + c.capacity));
+    row.append(
+      el("span", { class: "id" }, c.courier_id),
+      load,
+      el("span", { class: "badge st-" + c.status, testid: "courier-" + c.courier_id + "-status" }, c.status),
+      el("span", { class: "shift", testid: "courier-" + c.courier_id + "-shift", title: "shift (seconds of the day)" },
+        c.shift ? c.shift.start + "-" + c.shift.end : ""),
+      el("span", { class: "route", testid: "courier-" + c.courier_id + "-route" }, routeText(c.route)));
+    return row;
+  });
+  $("couriers").replaceChildren(...rows);
+  $("couriers-empty").hidden = rows.length > 0;
+  $("courier-count").textContent = rows.length ? rows.length + " couriers" : "";
+}
+
+function renderOrders(page, status) {
+  const rows = page.orders.map((o) => {
+    const row = el("div", { class: "row order", testid: "order-" + o.order_id });
+    row.append(
+      el("span", { class: "id" }, o.order_id),
+      el("span", { class: "badge st-" + o.status, testid: "order-" + o.order_id + "-status" }, o.status),
+      el("span", { class: "cour", testid: "order-" + o.order_id + "-courier" }, o.courier_id === null ? "" : o.courier_id),
+      el("span", { class: "meta", title: "price (agorot) · promised by (second of the day)" },
+        o.price + " ag. · by " + o.promised_by + " s"));
+    return row;
+  });
+  $("orders").replaceChildren(...rows);
+  const empty = $("orders-empty");
+  empty.hidden = rows.length > 0;
+  empty.textContent = status ? "No orders with status " + status + "." : "No orders yet.";
+  $("order-count").textContent = rows.length ? (page.has_more ? "first " + rows.length : String(rows.length)) : "";
+}
+
+async function readDay() {
+  const token = $("token").value;
+  const status = $("filter").value;
+  const mine = ++seq;
+  $("open").disabled = true;
+  $("refresh").disabled = true;
+  $("status").textContent = "Reading the day…";
+  try {
+    const q = "/orders?limit=50" + (status ? "&status=" + encodeURIComponent(status) : "");
+    const [s, c, o] = await Promise.all([get("/summary", token), get("/couriers", token), get(q, token)]);
+    if (mine !== seq) return;  // a later read superseded this one
+    const denied = [s, c, o].find((r) => r.status === 401 || r.status === 403);
+    if (denied) {
+      const msg = denied.body && denied.body.error ? denied.body.error.message : "not allowed";
+      showError("This token is not the ops token (" + denied.status + ": " + msg + ").");
+      $("status").textContent = "";
+      return;
+    }
+    const bad = [s, c, o].find((r) => r.status !== 200);
+    if (bad) {
+      clearDay();
+      $("locked").hidden = false;
+      $("status").textContent = "The service answered " + bad.status + "; the day is not shown.";
+      return;
+    }
+    $("error").hidden = true;
+    $("error").textContent = "";
+    renderSummary(s.body);
+    renderCouriers(c.body.couriers);
+    renderOrders(o.body, status);
+    $("locked").hidden = true;
+    $("day").hidden = false;
+    opened = true;
+    $("status").textContent = "Day read at second " + s.body.at + ".";
+  } catch (e) {
+    if (mine !== seq) return;
+    clearDay();
+    $("locked").hidden = false;
+    $("status").textContent = "Could not reach the service (" + e.message + ").";
+  } finally {
+    if (mine === seq) {
+      $("open").disabled = false;
+      $("refresh").disabled = !opened;
+    }
+  }
+}
+
+$("tokenform").addEventListener("submit", (ev) => { ev.preventDefault(); readDay(); });
+$("refresh").addEventListener("click", () => readDay());
+$("filter").addEventListener("change", () => { if (opened) readDay(); });
+</script>
+</body>
+</html>
