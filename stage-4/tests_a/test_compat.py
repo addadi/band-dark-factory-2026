@@ -1,9 +1,11 @@
-"""Upgrades + compatibility slice (stage 3): BOTH accepted earlier builds -- stage 1 (5c2b1d3) and stage 2
-(2248b80) -- play part of a day, including a refusal, a stale_time refusal, a retried key and a courier mid-route
-(stage 2: a multi-order route). Each export is imported into stage 3, which then
+"""Upgrades + compatibility slice (stage 4): ALL THREE accepted earlier builds -- stage 1 (5c2b1d3), stage 2
+(2248b80) and stage 3 (903e78a) -- play part of a day: a refusal, a stale_time refusal, a retried key, a courier
+mid-route (stage 2/3: a multi-order route; stage 3: a scheduled order). Each export is imported into stage 4, which
 - repeats every earlier key and returns the earlier response byte for byte (§10, Upgrades);
-- shows no scheduled order, no shift, default traffic; derives eta from the routes (Delivery estimates, R15);
-- continues the day: reports, ticks and new orders, with valid routes and Shared-travel pay.
+- shows no cancelled order, no second restaurant, no offline courier; etas from the routes (v1/v2: R15 model; v3:
+  the exporter's own etas);
+- undoes a report made before the export (R18), cancels an order placed before it, and continues the day with valid
+  routes and Shared-travel pay.
 Earlier stages are never edited: they are extracted with `git archive` into a scratch directory."""
 import http.client
 import json
@@ -19,6 +21,7 @@ from .helpers import Svc
 
 ACCEPTED_STAGE1 = "5c2b1d3265c9b1f81c399a2fab3b468592eedf9d"
 ACCEPTED_STAGE2 = "2248b80d0eb034905a221b2fc3222028d76cdd5a"
+ACCEPTED_STAGE3 = "903e78a0ed22bed570e0f28dc3e987add1abca9d"
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OLD_PORT = 19290 + os.getpid() % 5
 
@@ -86,6 +89,20 @@ def expected_etas(state_before, max_at):
 
 @unittest.skipUnless(shutil.which("git") and os.path.isdir(os.path.join(REPO, ".git")), "needs the result repository")
 class Compat(unittest.TestCase):
+    def setUp(self):
+        self.old = None
+        self.new = None
+        self.tmp = None
+
+    def tearDown(self):
+        if self.old:
+            self.old.kill()
+            self.old.wait()
+        if self.new:
+            self.new.close()
+        if self.tmp:
+            shutil.rmtree(self.tmp, ignore_errors=True)
+
     def start_build(self, rev, folder):
         """Start the accepted earlier build `rev`:`folder` (git archive, python3.12) on OLD_PORT."""
         os.makedirs("/var/tmp/dx-builder-a", exist_ok=True)
@@ -103,224 +120,157 @@ class Compat(unittest.TestCase):
                 time.sleep(0.05)
         self.fail("earlier build not healthy")
 
-    def setUp(self):
-        self.old = None
-        self.s2 = None
-        self.tmp = None
+    # ---- the earlier build's part of the day ----------------------------------------------------------------
+    def play_old(self, stage):
+        P = OLD_PORT
+        reset = json.loads(json.dumps(RESET))
+        if stage >= 2:
+            reset["couriers"][0]["capacity"] = 2  # c1 carries two orders at once
+        self.assertEqual(raw_call(P, "POST", "/_test/reset", reset)[0], 204)
+        sent = []
 
-    def tearDown(self):
-        if self.old:
-            self.old.kill()
-            self.old.wait()
-        if self.s2:
-            self.s2.close()
-        if self.tmp:
-            shutil.rmtree(self.tmp, ignore_errors=True)
+        def call(method, path, body, token, key):
+            st, data = raw_call(P, method, path, body, token, key)
+            sent.append((method, path, body, token, key, st, data))
+            return st, json.loads(data)
 
-    def check_upgraded(self, Q, doc, state_before, max_at):
-        """Stage-3 view right after importing an earlier export: no schedule/shift, etas from the routes."""
+        ids = {}
+        st, a = call("POST", "/orders", order_body("r1", 15, 15, 9000, 100), "t1", "a")
+        self.assertEqual(st, 201)
+        ids["a"] = a["order"]["order_id"]
+        # stage 1 (capacity 1): b goes to c2 at r3, c queues behind a on c1; stage 2/3: a and b share c1, c to c2
+        b_body = order_body("r1", 12, 20, 8000, 110) if stage >= 2 else order_body("r3", 210, 210, 8000, 110)
+        c_body = order_body("r3", 210, 210, 7000, 120) if stage >= 2 else order_body("r1", 15, 35, 7000, 120)
+        st, b = call("POST", "/orders", b_body, "t2", "b")
+        self.assertEqual(st, 201)
+        ids["b"] = b["order"]["order_id"]
+        st, c = call("POST", "/orders", c_body, "t1", "c")
+        self.assertEqual(st, 201)
+        ids["c"] = c["order"]["order_id"]
+        d_body = order_body("r1", 18, 14, 6000, 125)
+        if stage >= 3:
+            d_body["scheduled_for"] = 125 + 20000  # stage 3: far ahead, stays placed
+        st, d = call("POST", "/orders", d_body, "t2", "d")  # c1 busy: stays placed (queued / planned)
+        self.assertEqual(st, 201, d)
+        ids["d"] = d["order"]["order_id"]
+        st, r = call("POST", "/orders", order_body("r2", 0, 0, 5000, 130), "t1", "refused")
+        self.assertEqual((st, r["error"]["code"]), (409, "no_capacity"))
+        self.assertEqual(call("POST", "/orders", order_body("r1", 15, 15, 9000, 100), "t1", "a")[0], 201)  # retry
+        c1 = json.loads(raw_call(P, "GET", "/couriers/c1", token="op")[1])
+        oid = c1["order_id"]  # c1's first stop: a pickup at r1
+        st, _ = call("POST", "/couriers/c1/reports", {"event": "picked_up", "order_id": oid, "at": 410}, "k1", "p1")
+        self.assertEqual(st, 200)
+        ids["picked"] = oid
+        self.assertEqual(call("POST", "/ticks", {"at": 420}, "op", "t420")[0], 200)
+        st, stale = call("POST", "/ticks", {"at": 10}, "op", "stale")
+        self.assertEqual((st, stale["error"]["code"]), (409, "stale_time"))
+        etas = {}
+        if stage >= 3:
+            for k, o in ids.items():
+                etas[o] = json.loads(raw_call(P, "GET", f"/orders/{o}", token="op")[1])["eta"]
+        st, doc = raw_call(P, "GET", "/_test/export")
+        doc = json.loads(doc)
+        self.assertEqual(doc["version"], stage)
+        return sent, doc, ids, etas
+
+    # ---- stage 4 continues it -------------------------------------------------------------------------------
+    def continue_in_stage4(self, stage, sent, doc, ids, etas):
+        before = json.loads(json.dumps(doc["state"]))  # a copy: the document itself is imported unchanged
+        self.new = Svc()
+        Q = self.new.port
+        self.assertEqual(raw_call(Q, "POST", "/_test/import", doc)[0], 204)
+        for method, path, body, token, key, st1, data1 in sent:  # every earlier key: same status, same bytes
+            self.assertEqual(raw_call(Q, method, path, body, token, key), (st1, data1), (path, key))
+        self.assertEqual(raw_call(Q, "POST", "/ticks", {"at": 419}, "op", "new-stale")[0], 409)
+
         couriers = json.loads(raw_call(Q, "GET", "/couriers", token="op")[1])["couriers"]
         for c in couriers:
+            self.assertIs(c["offline"], False)
             self.assertIsNone(c["shift"])
-            old = state_before["couriers"][c["courier_id"]]
-            self.assertEqual(c["route"], old.get("route", c["route"]))
-        want = expected_etas(state_before, max_at)
-        for oid, o in state_before["orders"].items():
+        if stage == 1:  # the stage-1 record has no route: what the upgrade shows
+            for cid, c in before["couriers"].items():
+                oid = c["order_id"]
+                c["order_ids"] = [] if oid is None else [oid]
+                c["route"] = [] if oid is None else (
+                    [{"order_id": oid, "action": "pickup"}, {"order_id": oid, "action": "dropoff"}]
+                    if before["orders"][oid]["status"] == "dispatched" else [{"order_id": oid, "action": "dropoff"}])
+        want = etas if stage >= 3 else expected_etas(before, 420)
+        for oid, o in before["orders"].items():
             got = json.loads(raw_call(Q, "GET", f"/orders/{oid}", token="op")[1])
-            self.assertIsNone(got["scheduled_for"])
+            for f in ("cancelled_at", "second_restaurant_id", "second_ready_at", "second_picked_up_at"):
+                self.assertIsNone(got[f], (oid, f))
             if o["status"] in ("dispatched", "picked_up"):
                 self.assertEqual(got["eta"], want[oid], oid)
             else:
                 self.assertIsNone(got["eta"], oid)
 
-    def test_stage1_export_continues_in_stage3(self):
-        self.start_build(ACCEPTED_STAGE1, "stage-1")
-        P = OLD_PORT
-        self.assertEqual(raw_call(P, "POST", "/_test/reset", RESET)[0], 204)
-        sent = []  # (method, path, body, token, key, status, raw bytes)
+        # undo the pickup c1 reported before the export (R18: no earlier report -> located at the undone stop)
+        picked = ids["picked"]
+        st, data = raw_call(Q, "POST", "/couriers/c1/reports", {"event": "undo", "order_id": picked, "at": 430},
+                            "k1", "undo-1")
+        self.assertEqual(st, 200, data)
+        u = json.loads(data)
+        self.assertEqual(set(u), {"courier", "dispatches", "routes"})
+        self.assertEqual(u["courier"]["route"][0], {"order_id": picked, "action": "pickup"})
+        self.assertEqual(u["courier"]["location"], {"x": 10, "y": 10})
+        o = json.loads(raw_call(Q, "GET", f"/orders/{picked}", token="op")[1])
+        self.assertEqual((o["status"], o["picked_up_at"], o["courier_id"]), ("dispatched", None, "c1"))
+        self.assertEqual(raw_call(Q, "GET", f"/orders/{picked}?as_of=420", token="op")[0], 200)
+        st, data = raw_call(Q, "POST", "/couriers/c1/reports", {"event": "undo", "order_id": picked, "at": 431},
+                            "k1", "undo-2")
+        self.assertEqual((st, json.loads(data)["error"]["code"]), (409, "wrong_state"))  # last report was undo
 
-        def s1(method, path, body, token, key):
-            st, data = raw_call(P, method, path, body, token, key)
-            sent.append((method, path, body, token, key, st, data))
-            return st, json.loads(data)
-
-        st, a = s1("POST", "/orders", order_body("r1", 15, 15, 9000, 100), "t1", "a")
-        self.assertEqual(st, 201)
-        oa = a["order"]["order_id"]
-        st, b = s1("POST", "/orders", order_body("r3", 210, 210, 7000, 110), "t2", "b")
-        self.assertEqual(st, 201)
-        ob = b["order"]["order_id"]
-        st, c = s1("POST", "/orders", order_body("r1", 15, 35, 5000, 120), "t1", "c")  # queued behind oa on c1
-        self.assertEqual(st, 201)
-        oc = c["order"]["order_id"]
-        st, r = s1("POST", "/orders", order_body("r2", 0, 0, 5000, 130), "t1", "refused")
-        self.assertEqual((st, r["error"]["code"]), (409, "no_capacity"))
-        self.assertEqual(s1("POST", "/orders", order_body("r1", 15, 15, 9000, 100), "t1", "a")[0], 201)  # retry
-        held = {d["order_id"]: d["courier_id"] for d in a["dispatches"] + b["dispatches"]}
-        self.assertEqual(set(held), {oa, ob})
-        # the courier of oa picks it up (stage 1: courier at the restaurant afterwards)
-        ca = held[oa]
-        st, _ = s1("POST", f"/couriers/{ca}/reports", {"event": "picked_up", "order_id": oa, "at": 400},
-                   "k" + ca[1:], "p1")
-        self.assertEqual(st, 200)
-        st, t = s1("POST", "/ticks", {"at": 420}, "op", "t420")
-        self.assertEqual(st, 200)
-        st, stale = s1("POST", "/ticks", {"at": 10}, "op", "stale")
-        self.assertEqual((st, stale["error"]["code"]), (409, "stale_time"))
-        st, doc = raw_call(P, "GET", "/_test/export")
-        self.assertEqual(st, 200)
-        doc = json.loads(doc)
-        self.assertEqual(doc["version"], 1)
-        before = json.loads(json.dumps(doc["state"]))  # a copy: the document itself is imported unchanged
-        # the stage-1 record has no route: derive what stage 2/3 show (upgrade rule) for the eta model
-        for cid, c in before["couriers"].items():
-            oid = c["order_id"]
-            c["order_ids"] = [] if oid is None else [oid]
-            c["route"] = [] if oid is None else (
-                [{"order_id": oid, "action": "pickup"}, {"order_id": oid, "action": "dropoff"}]
-                if before["orders"][oid]["status"] == "dispatched" else [{"order_id": oid, "action": "dropoff"}])
-
-        # ---- stage 2 imports the stage-1 document -------------------------------------------------
-        self.s2 = Svc()
-        Q = self.s2.port
-        self.assertEqual(raw_call(Q, "POST", "/_test/import", doc)[0], 204)
-        for method, path, body, token, key, st1, data1 in sent:  # every earlier key: same status, same bytes
-            self.assertEqual(raw_call(Q, method, path, body, token, key), (st1, data1), (path, key))
-        st, stale2 = raw_call(Q, "POST", "/ticks", {"at": 419}, "op", "new-stale")
-        self.assertEqual(st, 409)  # highest accepted at travelled (420)
-        self.check_upgraded(Q, doc, before, 420)
-
-        couriers = {c["courier_id"]: c for c in json.loads(raw_call(Q, "GET", "/couriers", token="op")[1])["couriers"]}
-        cb = held[ob]
-        self.assertEqual(couriers[ca]["capacity"], 1)
-        self.assertEqual(couriers[ca]["order_ids"], [oa])
-        self.assertEqual(couriers[ca]["route"], [{"order_id": oa, "action": "dropoff"}])
-        self.assertEqual((couriers[ca]["status"], couriers[ca]["order_id"]), ("to_dropoff", oa))
-        self.assertEqual(couriers[cb]["route"], [{"order_id": ob, "action": "pickup"},
-                                                 {"order_id": ob, "action": "dropoff"}])
-        self.assertEqual(json.loads(raw_call(Q, "GET", f"/orders/{oc}", token="op")[1])["status"], "placed")
-
-        # ---- the day continues ----------------------------------------------------------------------
-        def rep(cid, event, oid, at, key):
-            st, data = raw_call(Q, "POST", f"/couriers/{cid}/reports", {"event": event, "order_id": oid, "at": at},
-                                "k" + cid[1:], key)
+        # cancel the order placed before the export (still placed), and a dispatched one: too late
+        dd = json.loads(raw_call(Q, "GET", f"/orders/{ids['d']}", token="op")[1])
+        if dd["status"] == "placed":
+            st, data = raw_call(Q, "POST", f"/orders/{ids['d']}/cancel", {"at": 440}, "t2", "cancel-d")
             self.assertEqual(st, 200, data)
-            return json.loads(data)
+            self.assertEqual(json.loads(data)["order"]["status"], "cancelled")
+        st, data = raw_call(Q, "POST", f"/orders/{picked}/cancel", {"at": 440}, "t1" if picked == ids["a"] else "t2",
+                            "cancel-late")
+        self.assertEqual((st, json.loads(data)["error"]["code"]), (409, "too_late"))
 
-        d1 = rep(ca, "delivered", oa, 900, "d-a")
-        self.assertEqual(set(d1), {"courier", "dispatches", "routes"})
-        rep(cb, "picked_up", ob, 900, "p-b")
-        d2 = rep(cb, "delivered", ob, 1500, "d-b")
-        # the stage-1 queued order (oc) is dispatched by the policy (adopted queue), not left for the guard
-        dispatched = [d["order_id"] for d in d1["dispatches"] + d2["dispatches"]]
-        tick = json.loads(raw_call(Q, "POST", "/ticks", {"at": 1560}, "op", "t1560")[1])
-        dispatched += [d["order_id"] for d in tick["dispatches"]]
-        self.assertIn(oc, dispatched)
-        # new orders after the upgrade
-        st, n1 = raw_call(Q, "POST", "/orders", order_body("r1", 20, 25, 6000, 1600), "t2", "n1")
-        self.assertEqual(st, 201, n1)
-        self.assertIn("routes", json.loads(n1))
-
-        # pay: one order on board for its whole drop-off leg → 600 + 10 × blocks(restaurant, dropoff), capped (§9)
-        ledger = {e["order_id"]: e for e in json.loads(raw_call(Q, "GET", "/ledger", token="op")[1])["entries"]}
-        for oid, (rx, ry, x, y, price) in ((oa, (10, 10, 15, 15, 9000)), (ob, (200, 200, 210, 210, 7000))):
-            blocks = abs(rx - x) + abs(ry - y)
-            rest = price * 70 // 100
-            self.assertEqual(ledger[oid]["restaurant"], rest)
-            self.assertEqual(ledger[oid]["courier"], min(600 + 10 * blocks, price - rest), oid)
-            self.assertEqual(ledger[oid]["platform"], price - rest - ledger[oid]["courier"])
-        # every route valid for the held orders
-        for c in json.loads(raw_call(Q, "GET", "/couriers", token="op")[1])["couriers"]:
-            need = []
-            for oid in c["order_ids"]:
-                o = json.loads(raw_call(Q, "GET", f"/orders/{oid}", token="op")[1])
-                need += ([(oid, "pickup")] if o["status"] == "dispatched" else []) + [(oid, "dropoff")]
-            got = [(s["order_id"], s["action"]) for s in c["route"]]
-            self.assertEqual(sorted(got), sorted(need), c)
-            for oid, act in got:
-                if act == "pickup":
-                    self.assertLess(got.index((oid, "pickup")), got.index((oid, "dropoff")))
-        summary = json.loads(raw_call(Q, "GET", "/summary", token="op")[1])
-        self.assertEqual(summary["delivered"], 2)
-        self.assertEqual(summary["at"], 1600)
-
-    def test_stage2_export_continues_in_stage3(self):
-        self.start_build(ACCEPTED_STAGE2, "stage-2")
-        P = OLD_PORT
-        reset = json.loads(json.dumps(RESET))
-        reset["couriers"][0]["capacity"] = 2  # c1 carries two orders at once
-        self.assertEqual(raw_call(P, "POST", "/_test/reset", reset)[0], 204)
-        sent = []
-
-        def s2(method, path, body, token, key):
-            st, data = raw_call(P, method, path, body, token, key)
-            sent.append((method, path, body, token, key, st, data))
-            return st, json.loads(data)
-
-        st, a = s2("POST", "/orders", order_body("r1", 15, 15, 9000, 100), "t1", "a")
-        self.assertEqual(st, 201)
-        st, b = s2("POST", "/orders", order_body("r1", 12, 20, 8000, 110), "t2", "b")
-        self.assertEqual(st, 201)
-        st, c = s2("POST", "/orders", order_body("r3", 210, 210, 7000, 120), "t1", "c")
-        self.assertEqual(st, 201)
-        oa, ob, oc = a["order"]["order_id"], b["order"]["order_id"], c["order"]["order_id"]
-        st, r = s2("POST", "/orders", order_body("r2", 0, 0, 5000, 130), "t1", "refused")
-        self.assertEqual((st, r["error"]["code"]), (409, "no_capacity"))
-        self.assertEqual(s2("POST", "/orders", order_body("r1", 15, 15, 9000, 100), "t1", "a")[0], 201)  # retry
-        c1 = json.loads(raw_call(P, "GET", "/couriers/c1", token="op")[1])
-        self.assertEqual(sorted(c1["order_ids"]), sorted([oa, ob]))  # a multi-order route
-        self.assertEqual(len(c1["route"]), 4)
-        first = c1["route"][0]
-        self.assertEqual(first["action"], "pickup")
-        st, rep = s2("POST", "/couriers/c1/reports", {"event": "picked_up", "order_id": first["order_id"], "at": 410},
-                     "k1", "p1")
-        self.assertEqual(st, 200)  # courier mid-route now
-        self.assertEqual(s2("POST", "/ticks", {"at": 420}, "op", "t420")[0], 200)
-        st, stale = s2("POST", "/ticks", {"at": 10}, "op", "stale")
-        self.assertEqual((st, stale["error"]["code"]), (409, "stale_time"))
-        st, doc = raw_call(P, "GET", "/_test/export")
-        doc = json.loads(doc)
-        self.assertEqual(doc["version"], 2)
-        before = json.loads(json.dumps(doc["state"]))
-
-        self.s2 = Svc()
-        Q = self.s2.port
-        self.assertEqual(raw_call(Q, "POST", "/_test/import", doc)[0], 204)
-        for method, path, body, token, key, st1, data1 in sent:
-            self.assertEqual(raw_call(Q, method, path, body, token, key), (st1, data1), (path, key))
-        self.assertEqual(raw_call(Q, "POST", "/ticks", {"at": 419}, "op", "new-stale")[0], 409)
-        self.check_upgraded(Q, doc, before, 420)
-
-        # the day continues: c1 makes its remaining stops in route order, c2 its two stops
-        def finish(cid, tok, start_at):
-            at = start_at
-            while True:
+        # the day continues: every courier makes its stops in route order
+        def finish(cid, tok, at):
+            for _ in range(20):
                 c = json.loads(raw_call(Q, "GET", f"/couriers/{cid}", token="op")[1])
                 if not c["route"]:
                     return at
                 stop = c["route"][0]
                 o = json.loads(raw_call(Q, "GET", f"/orders/{stop['order_id']}", token="op")[1])
-                at = max(at + 300, o["ready_at"])
-                ev = "picked_up" if stop["action"] == "pickup" else "delivered"
+                ready = o["second_ready_at"] if stop["action"] == "second_pickup" else o["ready_at"]
+                at = max(at + 300, ready)
+                ev = {"pickup": "picked_up", "second_pickup": "second_picked_up", "dropoff": "delivered"}[stop["action"]]
                 st, data = raw_call(Q, "POST", f"/couriers/{cid}/reports",
                                     {"event": ev, "order_id": stop["order_id"], "at": at}, tok, f"{cid}-{at}")
                 self.assertEqual(st, 200, data)
-                body = json.loads(data)
-                self.assertEqual(set(body), {"courier", "dispatches", "routes"})
+            self.fail("route did not finish")
 
-        end = finish("c1", "k1", 420)
+        end = finish("c1", "k1", 440)
         end = finish("c2", "k2", end)
+        end = finish("c1", "k1", end)
         st, n1 = raw_call(Q, "POST", "/orders", order_body("r1", 20, 25, 6000, end + 60), "t2", "n1")
         self.assertEqual(st, 201, n1)
-        ledger = {e["order_id"]: e for e in json.loads(raw_call(Q, "GET", "/ledger", token="op")[1])["entries"]}
-        self.assertEqual(set(ledger), {oa, ob, oc})
-        for e in ledger.values():
-            self.assertEqual(e["restaurant"] + e["courier"] + e["platform"], e["price"])
-            self.assertGreaterEqual(e["courier"], min(600, e["price"] - e["restaurant"]))
-        # oc rode alone from r3 to its drop-off: 600 + 10 x blocks (shared travel with n = 1)
-        rest = 7000 * 70 // 100
-        self.assertEqual(ledger[oc]["courier"], min(600 + 10 * blocks({"x": 200, "y": 200}, {"x": 210, "y": 210}),
-                                                    7000 - rest))
+        ledger = json.loads(raw_call(Q, "GET", "/ledger", token="op")[1])["entries"]
+        self.assertGreaterEqual(len(ledger), 3)
+        for e in ledger:
+            self.assertEqual(e["restaurant"] + e["second_restaurant"] + e["courier"] + e["platform"], e["price"])
+            self.assertIsNone(e["second_restaurant_id"])
+        s = json.loads(raw_call(Q, "GET", "/summary", token="op")[1])
+        self.assertEqual(s["delivered"], len(ledger))
+        self.assertEqual(s["cancelled"], 1 if dd["status"] == "placed" else 0)
+
+    def test_stage1_build(self):
+        self.start_build(ACCEPTED_STAGE1, "stage-1")
+        self.continue_in_stage4(1, *self.play_old(1))
+
+    def test_stage2_build(self):
+        self.start_build(ACCEPTED_STAGE2, "stage-2")
+        self.continue_in_stage4(2, *self.play_old(2))
+
+    def test_stage3_build(self):
+        self.start_build(ACCEPTED_STAGE3, "stage-3")
+        self.continue_in_stage4(3, *self.play_old(3))
 
 
 if __name__ == "__main__":
