@@ -52,6 +52,17 @@ def seed(s, n_orders=64):
                 s.req("POST", f"/couriers/{c['courier_id']}/reports", {"event": ev, "order_id": stop["order_id"],
                                                                          "at": at}, token="k" + c["courier_id"][1:],
                       key=f"rep{n}-{c['courier_id']}")
+    # stage 4: two-restaurant orders (a second_pickup stop on some route) and a cancelled scheduled order
+    for n, (r1, r2) in enumerate(((0, 1), (2, 3), (4, 5))):
+        at += 30
+        s.req("POST", "/orders", {"restaurant_id": f"r{r1}", "second_restaurant_id": f"r{r2}",
+                                  "dropoff": {"x": rests[r1]["location"]["x"] + 10, "y": rests[r1]["location"]["y"]},
+                                  "price": 30000, "at": at}, token="t1", key=f"two{n}")
+    at += 30
+    st, r = s.req("POST", "/orders", {"restaurant_id": "r0", "dropoff": {"x": 50, "y": 60}, "price": 9000, "at": at,
+                                      "scheduled_for": at + 20000}, token="t2", key="sched")
+    if st == 201:
+        s.req("POST", f"/orders/{r['order']['order_id']}/cancel", {"at": at + 30}, token="t2", key="cancel-sched")
     return "ops-secret"
 
 
@@ -96,7 +107,7 @@ class Console(unittest.TestCase):
     def assert_day_matches(self, p, status=""):
         api = lambda path: self.s.req("GET", path, token=self.ops)[1]  # noqa: E731
         s = api("/summary")
-        for f in ("at", "accepted", "delivered", "value"):
+        for f in ("at", "accepted", "delivered", "cancelled", "value"):
             self.assertEqual(self.tid(p, f"summary-{f}").inner_text(), str(s[f]))
         couriers = api("/couriers")["couriers"]
         rows = p.locator('[data-testid="couriers"] > *')
@@ -135,7 +146,7 @@ class Console(unittest.TestCase):
                 self.assert_no_day(p)
                 self.assertFalse(self.tid(p, "console-error").is_visible())
                 self.assertEqual(self.tid(p, "orders-status").locator("option").evaluate_all(
-                    "os => os.map(o => o.value)"), ["", "placed", "dispatched", "picked_up", "delivered"])
+                    "os => os.map(o => o.value)"), ["", "placed", "dispatched", "picked_up", "delivered", "cancelled"])
                 self.shot(p, f"{label}-1-locked")
                 # error: a wrong token, a customer token, a courier token
                 for bad in ("nope", "t1", "k1"):
@@ -149,7 +160,7 @@ class Console(unittest.TestCase):
                 self.assert_day_matches(p)
                 self.shot(p, f"{label}-3-opened")
                 # filtered, including a status with no orders yet
-                for st in ("placed", "dispatched", "picked_up", "delivered", ""):
+                for st in ("placed", "dispatched", "picked_up", "delivered", "cancelled", ""):
                     self.tid(p, "orders-status").select_option(st)
                     p.wait_for_function("document.getElementById('open').disabled === false")
                     p.wait_for_timeout(50)
