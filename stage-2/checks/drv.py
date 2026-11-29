@@ -13,6 +13,7 @@ class Driver:
         self.pay = {}
         self.info = {}      # order_id -> order object (static fields)
         self.reports = []   # (cid, event, oid, at)
+        self.shared = 0     # legs travelled with n >= 2 orders on board
         s.listeners.append(self._on_response)
 
     def _on_response(self, at, resp):
@@ -68,6 +69,7 @@ class Driver:
         # pay model: leg from the courier's location to this stop, shared by the orders on board
         blocks = abs(self.loc[cid][0] - where[0]) + abs(self.loc[cid][1] - where[1])
         n = len(self.onboard[cid])
+        if n >= 2 and blocks > 0: self.shared += 1
         for o2 in self.onboard[cid]: self.pay[o2] = self.pay.get(o2, 0) + 10 * blocks // n
         r = self.s.report(cid, ev, oid, at)
         eq(r.status, 200, "report %s %s %s at %d: %r" % (cid, ev, oid, at, r))
