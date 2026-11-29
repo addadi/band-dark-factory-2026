@@ -11,3 +11,5 @@ R4 — §10 which first responses are stored. Basis: `implied` from the check or
 R5 — §6 order ids. Basis: `silent` → `o` + 6-digit zero-padded sequence, so string order equals creation order.
 
 R6 — §6/§8 a 201 that dispatches its own new order. Basis: `explicit` §6 "If this response dispatches the order itself, the order in it already shows `dispatched`". Outcome: the order created by a `POST /orders` response is a known, accepted, undispatched order for that response's own `dispatches`; a check that rejects it is a check defect, and the Tester fixes it (reported by Builder B against `stage-1/checks/lib.py` at 089df13d76b223e7c6b9d87133b09b91a6db9c18).
+
+R7 — §12 slice B3. Basis: `explicit` §12 "It is a starting point, not a requirement." Outcome: B3 holds no slice gate of its own; the Tester's PASS of the suite at a revision that runs `POLICY = "start"` covers it. Its value is the Optimizer's zero mark (VALUE.md), which is evidence, not a gate.
