@@ -128,9 +128,10 @@ def model_etas(s, d):
         cid = c["courier_id"]; t = d.leave[cid]; frm = d.dep_from[cid] or d.loc[cid]
         for st in c["route"]:
             o = d.order(st["order_id"])
-            where = (o["dropoff"]["x"], o["dropoff"]["y"]) if st["action"] == "dropoff" else d.restloc(o)
+            where = (o["dropoff"]["x"], o["dropoff"]["y"]) if st["action"] == "dropoff" else d.restloc(o, second=(st["action"] == "second_pickup"))
             arr = t + rate_of(s, t) * (abs(frm[0] - where[0]) + abs(frm[1] - where[1]))
             if st["action"] == "pickup": arr = max(arr, o["ready_at"])
+            if st["action"] == "second_pickup": arr = max(arr, o["second_ready_at"])
             made = max(arr, s.hi)
             if st["action"] == "dropoff": etas[st["order_id"]] = made
             t, frm = made, where
