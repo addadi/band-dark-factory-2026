@@ -1,0 +1,71 @@
+# Stage 1 — Builder B design (core, guard, reports, ledger, summary, starting policy, limits)
+
+Requirement: `challenges/dispatch/spec/stage-1.md`. Contract: `factory/stage-1/PLAN.md` @20e0def, rulings R1–R5.
+
+## Behaviours my slices own (incl. what no shipped check asks)
+| id | clause | behaviour | label |
+|---|---|---|---|
+| B-1 | §1.1–1.3, §8 | a dispatch names an idle courier and a `placed` order; no courier/order twice per response; dispatch sets order `dispatched`, `courier_id`, `dispatched_at=at`, courier `to_pickup`, `order_id` | explicit |
+| B-2 | §1.4 | guard: after the policy, while an idle courier and a `placed` order with `promised_by <= at` (R2) exist, dispatch lowest (`promised_by`,`order_id`) to idle courier with lowest (travel to restaurant, `courier_id`) | explicit/R2 |
+| B-3 | §4 reset | courier `idle` at seeded location, `delivered_count` 0, no orders, `max_at` 0; duplicate ids within a kind or duplicate token anywhere (incl. ops) or empty id/token → 422 | explicit |
+| B-4 | §6 | order object exactly the 13 fields; `ready_at`, `promised_by` formulas; ids `o%06d` (R5); response order shows its own dispatch | explicit |
+| B-5 | §6 | refusal `409 no_capacity` creates nothing, consumes no id, does not raise `max_at` | explicit |
+| B-6 | §7 | report table: wrong_order (incl. unknown id / no order) → wrong_state → not_ready; effects on order, courier location, `delivered_count` | explicit |
+| B-7 | §7 | report response shows the courier after that response's own dispatches | explicit |
+| B-8 | §9 | split: restaurant floor 70%, courier min(600+10·blocks, price−restaurant), platform rest; one ledger entry per delivered order, in acceptance order | explicit |
+| B-9 | §9 | value table, each row; undelivered past `promised_by+1800` (strictly) as of `max_at` → −floor(price/2); delivered later keeps it | explicit |
+| B-10 | §9 | summary as of `max_at`; totals over ledger | explicit |
+| B-11 | §6/§9 | lists: orders in creation order (= `placed_at`, `order_id`), filter `status`, `after` exclusive, `has_more`; unknown `after` → 422 | explicit |
+| B-12 | §3 | successful mutating call sets `max_at = at` | explicit |
+| B-13 | §12 | starting policy exactly as below | explicit (as the zero mark) |
+| B-14 | §2 | per-request cost inside the plan budget at 300/200/5000/50 in flight | explicit |
+
+## Data model (State)
+Contract fields only are persisted (`to_doc`). Private indexes, rebuilt by `from_doc` and kept by `apply_changes`:
+`_ids` (order ids in creation order), `_pos` (order id → index), `_placed` (set of `placed` ids), `_open`
+(accepted, undelivered ids), `_lpos` (ledger order id → index), running totals (delivered value, three split totals).
+Change tracking: `_dirty_o`, `_dirty_c` (insertion-ordered dicts), `_lmark` (ledger length at last `take_changes`).
+`take_changes()` = `{"orders":{id:obj}, "couriers":{id:obj}, "ledger":[new], "order_seq", "max_at", "policy"}`.
+`State()` with no argument is a valid empty state (A's start without snapshot).
+
+## Order of checks inside core (server has done token/role/path/body/idem/stale already)
+- place_order: restaurant known (defensive 422) → build would-be order → `policy.admit` → False: `409 no_capacity` →
+  store order, `order_seq += 1`, `max_at = at` → `plan` → guard → response.
+- report: `order_id != courier.order_id` → `wrong_order`; status not `to_pickup`/`to_dropoff` for the event →
+  `wrong_state`; `picked_up` with `at < ready_at` → `not_ready`; apply → `max_at = at` → `plan` → guard.
+- tick: `max_at = at` → `plan` → guard.
+- A Refusal is raised before any mutation, so a refusal changes nothing.
+
+## Dispatch application (every successful mutating request)
+1. Policy pairs, in its order: skip a pair whose courier is unknown/not idle, order unknown/not `placed`, or repeats a
+   courier/order in this response; apply each surviving pair at once.
+2. Guard (B-2) on the state after 1. 3. Response `dispatches` = applied pairs in application order.
+
+## Starting policy (§12) — `policy_start.py`, policy state `st.policy = {"queues": {courier_id: [order_id,...]}}`
+- Reconcile on every call: drop queued ids whose order is no longer `placed` (guard dispatched it, or dispatched head).
+- Next free (time, place) of a courier at `at`: idle → (`at`, location). `to_pickup` with order o → pickup =
+  max(`dispatched_at` + travel(location, restaurant), `ready_at`, `at`), free = pickup + travel(restaurant, dropoff), at dropoff.
+  `to_dropoff` → max(`picked_up_at` + travel(restaurant, dropoff), `at`), at dropoff. (`at` floors the estimate:
+  an unreported event has not happened yet.)
+- Queue walk from (t, p): each order dispatched at t (impossible if t > `promised_by`), pickup = max(t + travel(p, rest),
+  `ready_at`), delivered = pickup + travel(rest, dropoff) (impossible if late > 1800), value per §9; t, p = delivered, dropoff.
+- admit: couriers in `courier_id` order, positions 0..len: rise = value(new queue) − value(old queue), new queue
+  possible; keep the strictly greater rise (so ties → lowest `courier_id`, earliest position). Accept iff
+  `4·rise ≥ 3·price`; insert there.
+- plan: each idle courier (by `courier_id`) with a non-empty queue → (courier, head). Head is removed by the next reconcile.
+
+## Abrupt restart
+Core holds no state outside `State`; every change of a request is in that request's `take_changes()` delta, which A
+journals and fsyncs before replying. Replay = `from_doc(snapshot)` + `apply_changes` per line, which rebuilds indexes.
+Policy state is in the delta, so a replayed service decides identically.
+
+## Requirement → module map
+§1, §3 (max_at), §6–§9 → `core.py`; §12 → `policy_start.py`; §2 limits → `tests_b/` + measurement below.
+
+## Risk noted (not blocking)
+§1.4 says "no response": an order can cross `promised_by` between two ticks (60 s) while a courier is idle, and a
+response that cannot dispatch (GET, a 409) would then show it. The starting policy only queues orders dispatchable by
+`promised_by`, and the guard fixes it on the next 200/201; a lookahead guard would need a RULING.
+
+## Limits measured (B4)
+(filled by B4)
