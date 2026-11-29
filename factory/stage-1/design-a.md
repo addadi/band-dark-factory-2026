@@ -70,3 +70,19 @@ the largest volume are Builder B's measurement (B4); these are preparation numbe
 Host unit tests: `cd stage-1 && python3.12 -m unittest discover -s tests_a -t .` → Ran 35 tests OK.
 
 Shipped checks, rev 1cad9c2c36544676c2038b0abf044dc7c381b6cd (host mode, under the lock, load 11.1): `stage 1: pass`, `stage 2: fail` (overshoot), `highest contiguous stage: 1`, `claimed stage: 1` — report /var/tmp/band-v7/checks/builder-a-1cad9c2/report.json.
+
+## 50-in-flight breakdown after a full day (answer to B4's cause, rev 8f93a3b, host, load ~11)
+Scratch copy instrumented per request (`/var/tmp/dx-builder-a/prof/`, not committed; driver
+`/var/tmp/dx-builder-a/scripts/load50.py`: world.make_day(1, stage=1, orders=5000, couriers=200, restaurants=300) played,
+then 50 threads × 40 mixed reads/orders/ticks). Server-side, all requests:
+```
+lock wait  p50 24.8 p99 74.9 max 83.8   (queue for the global lock, incl. GIL handoff)
+in lock    p50 0.2  p99 5.1  max 31.5   (validation + core + journal write)
+durable    p50 15.2 p99 44.9 max 63.8   (shared fsync, group commit)
+send       p50 4.0  p99 18.0 max 40.5
+client: ~900-1200 req/s, p50 35-58 ms, p99 99-220 ms, max 140-316 ms across 6 runs
+```
+The lock is not held across fsync (group commit since 4ab3af0). Latency at 50 in flight is CPU queueing: ~1.1 ms of
+single-core Python per request (HTTP parse, JSON, send) caps the service near 900 req/s, so 50 queued requests wait
+~55 ms on average. `sys.setswitchinterval(0.001)` and `fdatasync` made no difference beyond run-to-run noise (tried, not kept).
+Reads must still wait for the shared fsync, or a GET could show an order that disappears after a crash (§2).
