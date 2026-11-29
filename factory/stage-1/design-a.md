@@ -1,0 +1,54 @@
+# Stage 1 — Builder A design (HTTP, auth, validation, idempotency, journal, export/import, restart)
+
+Requirement: `challenges/dispatch/spec/stage-1.md`. Contract: `factory/stage-1/PLAN.md` @20e0def, rulings R1–R5.
+
+## Behaviours my slices own (incl. what no shipped check asks)
+| id | clause | behaviour | label |
+|---|---|---|---|
+| A-1 | §4 | `GET /health` 200 only after state is loaded (port is bound after load) | explicit |
+| A-2 | §4 | errors `{"error":{"code","message"}}`; 422 malformed/missing/wrong type/out of range/unknown field (body and nested objects)/unknown `restaurant_id` | explicit |
+| A-3 | §4 | check order: token → role may call → path ids → body (+ Idempotency-Key header) → repeated key → stale_time → state | explicit |
+| A-4 | §4 | reset: whole-body schema check; any failure 422, nothing changes; success 204, `at`=0 | explicit |
+| A-5 | §5 | 401 missing/unknown token; 403 known but not allowed; customer on other's/unknown order 404; courier on other courier 403 (R1) | explicit/R1 |
+| A-6 | §3 | `at < max_at` → 409 stale_time; ints only (bool/float rejected), `at ≥ 0` | explicit |
+| A-7 | §10 | Idempotency-Key 1..200 chars, required on the 3 POSTs; scope (role,id); replay status+body; reuse → 409; stored from the repeat step on (R4); survives restart | explicit/R3/R4 |
+| A-8 | §2 | every sent response stays true after kill -9: journal line fsynced before the response | explicit |
+| A-9 | §11 | export/import incl. idempotency records; foreign/altered document → 422, nothing changes | explicit |
+| A-10 | §6/§9 | `status`, `limit` (1..200, default 50), `after` query checks → 422 | explicit |
+| A-11 | — | unknown route/method → 404 `not_found`; GET bodies ignored; unknown query params ignored | assumption |
+
+## Request pipeline (server.py)
+1. Read the body outside the lock (Content-Length; chunked decoded).
+2. Route by method + exact path. `/health`, `/_test/*` skip auth.
+3. Under the **one global lock**: token (`Bearer`, scheme case-insensitive) → role table → path ids → body
+   (`validate.py`, pure functions; restaurant ids checked against state) and Idempotency-Key header →
+   repeated key → `stale_time` → `core.*` (Refusal → error response).
+4. Mutating POST with a stored response: append one journal line `{"delta": st.take_changes(), "idem": [...]}`, fsync, release lock, send.
+5. An unexpected exception in core → 500 `internal` and state is rebuilt from disk (snapshot + journal), so memory never
+   holds an un-journaled change.
+
+Role table (unit-tested over every cell, tests_a/test_auth.py):
+| endpoint | customer | courier | ops |
+|---|---|---|---|
+| POST /orders | yes | 403 | 403 |
+| GET /orders/{id} | own, else 404 | 403 | yes (404 unknown) |
+| GET /orders | 403 | 403 | yes |
+| GET /couriers/{id} | 403 | own, else 403 | yes (404 unknown) |
+| POST /couriers/{id}/reports | 403 | own, else 403 | 403 |
+| POST /ticks, GET /summary, GET /ledger | 403 | 403 | yes |
+
+## Storage (store.py) — surviving an abrupt restart
+- `DATA_DIR/snapshot.json` = `{"epoch", "state": st.to_doc(), "idem": [...]}`, written tmp + fsync + rename + dir fsync, by reset and import only.
+- `DATA_DIR/journal.jsonl`: first line `{"epoch": <same>}`, then one line per stored response. Reset/import write the
+  new snapshot first, then a fresh journal (tmp + rename). A journal whose epoch differs from the snapshot's is ignored,
+  so a crash between the two renames cannot replay old deltas onto a new snapshot.
+- Start: load snapshot (none → empty `State()`), apply journal lines in order; a torn last line is dropped and the file
+  truncated to the last good byte before appending.
+- Idempotency records: dict `(role, id, key) → (path, canonical_body, status, body)`; canonical =
+  `json.dumps(body, sort_keys=True, separators=(",",":"))` (R3).
+- Export `{"format":"dispatch-export","version":1,"state","idem","checksum"}`; checksum = sha256 over a service-private
+  prefix + canonical `{state, idem}`, so a document the service did not produce fails; import validates everything
+  (and `State.from_doc` inside try) before swapping state, then persists like a reset.
+
+## Requirement → module map
+§2/§4/§5/§10 → server.py, validate.py; §2 durability/§10 restart/§11 → store.py; §3/§6–§9/§12 → core.py, policy_*.py (Builder B, Optimizer).
