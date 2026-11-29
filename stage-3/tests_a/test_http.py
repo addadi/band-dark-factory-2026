@@ -126,9 +126,15 @@ class CheckOrder(Base):
 
     def test_stale_then_state(self):
         self.assertEqual(self.s.req("POST", "/ticks", {"at": 50}, token="op", key="t")[0], 200)
+        # orders and ticks: below the highest accepted at is stale_time
+        r = self.s.req("POST", "/ticks", {"at": 10}, token="op", key="t-stale")
+        self.assertEqual((r[0], code(r)), (409, "stale_time"))
+        r = self.order(at=10, key="o-stale")
+        self.assertEqual((r[0], code(r)), (409, "stale_time"))
+        # stage 3 Late reports: a courier with no previous report is not stale below max_at (R16) → state check
         r = self.s.req("POST", "/couriers/c1/reports", {"event": "delivered", "order_id": "nope", "at": 10},
                        token="k1", key="r")
-        self.assertEqual((r[0], code(r)), (409, "stale_time"))
+        self.assertEqual((r[0], code(r)), (409, "wrong_order"))
         r = self.s.req("POST", "/couriers/c1/reports", {"event": "delivered", "order_id": "nope", "at": 50},
                        token="k1", key="r2")
         self.assertEqual((r[0], code(r)), (409, "wrong_order"))
@@ -208,8 +214,12 @@ class Stage2Reads(Base):
         r = self.s.req("GET", f"/orders/{oid}?as_of=99", token="op")
         self.assertEqual((r[0], code(r)), (404, "not_found"))
         self.assertEqual(self.s.req("GET", f"/orders/{oid}?as_of=100", token="t1")[0], 200)
-        self.assertEqual(self.s.req("GET", f"/orders/{oid}?as_of=500", token="op"),
-                         self.s.req("GET", f"/orders/{oid}", token="op"))
+        past, now = self.s.req("GET", f"/orders/{oid}?as_of=500", token="op"), self.s.req("GET", f"/orders/{oid}",
+                                                                                          token="op")
+        self.assertEqual(past[0], 200)
+        self.assertIsNone(past[1]["eta"])  # stage 3: eta is null in a read of the past
+        self.assertEqual({k: v for k, v in past[1].items() if k != "eta"},
+                         {k: v for k, v in now[1].items() if k != "eta"})
         self.assertEqual(self.s.req("GET", "/summary?as_of=500", token="op"),
                          self.s.req("GET", "/summary", token="op"))
         self.assertEqual(self.s.req("GET", "/summary?as_of=0", token="op")[1]["at"], 0)
@@ -261,7 +271,7 @@ class Transfer(Base):
         self.s.req("POST", "/ticks", {"at": 300}, token="op", key="t")
         st, doc = self.s.req("GET", "/_test/export")
         self.assertEqual(st, 200)
-        self.assertEqual((doc["format"], doc["version"]), ("dispatch-export", 2))
+        self.assertEqual((doc["format"], doc["version"]), ("dispatch-export", 3))
         before = {p: self.s.req("GET", p, token="op") for p in ("/orders", "/ledger", "/summary", "/couriers/c1")}
         self.assertEqual(self.s.req("POST", "/_test/reset", RESET)[0], 204)
         self.assertEqual(self.s.req("POST", "/_test/import", doc)[0], 204)
@@ -281,7 +291,7 @@ class Transfer(Base):
         tampered = copy.deepcopy(doc)
         tampered["state"]["max_at"] = 0
         wrong_ver = copy.deepcopy(doc)
-        wrong_ver["version"] = 3
+        wrong_ver["version"] = 4
         relabelled = copy.deepcopy(doc)
         relabelled["version"] = 1  # a v2 document passed off as a stage-1 one
         extra = copy.deepcopy(doc)

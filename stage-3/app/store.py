@@ -13,8 +13,8 @@ import uuid
 from . import core, upgrade
 
 FORMAT = "dispatch-export"
-VERSION = 2               # stage 2 exports v2; imports v2 and the stage-1 service's v1 (Upgrades)
-IMPORTABLE = (1, 2)
+VERSION = 3               # stage 3 exports v3; imports v3 and the stage-1 (v1) and stage-2 (v2) services' documents
+IMPORTABLE = (1, 2, 3)
 _SALT = b"dispatch-stage-1-export:"  # unchanged since stage 1, so stage-1 documents verify
 
 
@@ -223,6 +223,8 @@ class Store:
             state = doc["state"]
             if doc["version"] == 1:
                 state = upgrade.v1_to_v2(state)
+            if doc["version"] in (1, 2):
+                state = upgrade.v2_to_v3(state)
             st = core.State.from_doc(state)
         except Exception as e:  # any shape problem in the state document
             raise ValueError(f"bad state: {e}")

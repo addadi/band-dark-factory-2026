@@ -6,7 +6,7 @@ import unittest
 from app import validate as v
 from app.validate import Invalid
 
-RESTAURANTS = {"r1": {}}
+RESTAURANTS = {"r1": {"prep_seconds": 600}}
 GOOD_ORDER = {"restaurant_id": "r1", "dropoff": {"x": 30, "y": 18}, "price": 8400, "at": 3605}
 GOOD_REPORT = {"event": "picked_up", "order_id": "o000001", "at": 4300}
 GOOD_RESET = {
@@ -150,6 +150,51 @@ class Stage2(unittest.TestCase):
         with self.assertRaises(Invalid):
             v.as_of_param({"as_of": ["1", "2"]}, 100)
         self.assertEqual(v.as_of_param({"as_of": ["0"]}, 0), 0)
+
+
+class Stage3(unittest.TestCase):
+    def test_traffic(self):
+        ok = [[{"from": 0, "seconds_per_block": 20}],
+              [{"from": 0, "seconds_per_block": 5}, {"from": 14400, "seconds_per_block": 120},
+               {"from": 21600, "seconds_per_block": 20}]]
+        for t in ok:
+            v.reset_body(mutated(GOOD_RESET, ["traffic"], t))
+        bad = [[], None, {}, "x", [{"from": 1, "seconds_per_block": 20}],
+               [{"from": 0, "seconds_per_block": 4}], [{"from": 0, "seconds_per_block": 121}],
+               [{"from": 0, "seconds_per_block": 20.0}], [{"from": 0, "seconds_per_block": True}],
+               [{"from": 0, "seconds_per_block": "20"}], [{"from": 0}], [{"seconds_per_block": 20}],
+               [{"from": 0, "seconds_per_block": 20, "x": 1}],
+               [{"from": 0, "seconds_per_block": 20}, {"from": 0, "seconds_per_block": 30}],
+               [{"from": 0, "seconds_per_block": 20}, {"from": 600, "seconds_per_block": 30},
+                {"from": 300, "seconds_per_block": 30}],
+               [{"from": 0, "seconds_per_block": 20}, {"from": -5, "seconds_per_block": 30}],
+               [{"from": 0.0, "seconds_per_block": 20}], [{"from": False, "seconds_per_block": 20}], [1]]
+        for t in bad:
+            with self.subTest(t=t):
+                with self.assertRaises(Invalid):
+                    v.reset_body(mutated(GOOD_RESET, ["traffic"], t))
+
+    def test_shift(self):
+        for ok in ({"start": 0, "end": 1}, {"start": 3600, "end": 28800}):
+            v.reset_body(mutated(GOOD_RESET, ["couriers", 0, "shift"], ok))
+        for bad in ({"start": 5, "end": 5}, {"start": 6, "end": 5}, {"start": -1, "end": 5}, {"start": 0},
+                    {"end": 5}, {"start": 0, "end": 5, "x": 1}, {"start": 0.0, "end": 5}, {"start": 0, "end": "5"},
+                    {"start": True, "end": 5}, None, [], 5):
+            with self.subTest(bad=bad):
+                with self.assertRaises(Invalid):
+                    v.reset_body(mutated(GOOD_RESET, ["couriers", 0, "shift"], bad))
+        with self.assertRaises(Invalid):
+            v.reset_body(mutated(GOOD_RESET, ["customers", 0, "shift"], {"start": 0, "end": 5}))
+
+    def test_scheduled_for(self):
+        rest = {"r1": {"prep_seconds": 600}}
+        for ok in (3605 + 600, 3605 + 601, 86400 * 3):
+            v.order_body(mutated(GOOD_ORDER, ["scheduled_for"], ok), rest)
+        v.order_body(copy.deepcopy(GOOD_ORDER), rest)
+        for bad in (3605 + 599, 3605, 0, -1, None, 4205.0, "4205", True, [], {}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(Invalid):
+                    v.order_body(mutated(GOOD_ORDER, ["scheduled_for"], bad), rest)
 
 
 class HeaderAndQuery(unittest.TestCase):

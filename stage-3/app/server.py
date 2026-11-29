@@ -174,8 +174,12 @@ def handle(name, args, who, query, raw, idem_header, path):
 
     # stale_time (§3), then the state the request needs (core)
     at = body["at"]
-    if at < st.max_at:
-        status, resp = err(409, "stale_time", f"at {at} is before the latest accepted at {st.max_at}")
+    if name == "report":  # stage 3 'Late reports': a report is stale only below the courier's previous report
+        stale = core.report_stale(st, args[0], body)  # (or, for picked_up, below dispatched_at); R16
+    else:
+        stale = at < st.max_at
+    if stale:
+        status, resp = err(409, "stale_time", f"at {at} is too early for this request")
     else:
         try:
             if name == "place_order":

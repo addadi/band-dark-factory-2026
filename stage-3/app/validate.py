@@ -70,13 +70,15 @@ def at_field(v):
 
 
 def order_body(body, restaurants):
-    obj(body, ("restaurant_id", "dropoff", "price", "at"))
+    obj(body, ("restaurant_id", "dropoff", "price", "at"), optional=("scheduled_for",))
     rid = body["restaurant_id"]
     if type(rid) is not str or rid not in restaurants:
         raise Invalid("unknown restaurant_id")
     location(body["dropoff"], "dropoff")
     int_range(body["price"], 1000, 100000, "price")
     at_field(body["at"])
+    if "scheduled_for" in body:  # stage 3: at least at + prep_seconds of the restaurant
+        int_range(body["scheduled_for"], body["at"] + restaurants[rid]["prep_seconds"], None, "scheduled_for")
     return body
 
 
@@ -97,7 +99,7 @@ def tick_body(body):
 
 
 def reset_body(body):
-    obj(body, ("restaurants", "couriers", "customers", "ops_token"))
+    obj(body, ("restaurants", "couriers", "customers", "ops_token"), optional=("traffic",))
     for key in ("restaurants", "couriers", "customers"):
         if type(body[key]) is not list:
             raise Invalid(f"{key} must be an array")
@@ -109,24 +111,48 @@ def reset_body(body):
         int_range(r["prep_seconds"], 0, None, w + ".prep_seconds")
     for i, c in enumerate(body["couriers"]):
         w = f"couriers[{i}]"
-        obj(c, ("courier_id", "location", "token"), w, optional=("capacity",))
+        obj(c, ("courier_id", "location", "token"), w, optional=("capacity", "shift"))
         nonempty_str(c["courier_id"], w + ".courier_id")
         location(c["location"], w + ".location")
         nonempty_str(c["token"], w + ".token")
         if "capacity" in c:
             int_range(c["capacity"], 1, 4, w + ".capacity")
+        if "shift" in c:  # stage 3: {"start","end"} integers, 0 <= start < end
+            obj(c["shift"], ("start", "end"), w + ".shift")
+            int_range(c["shift"]["start"], 0, None, w + ".shift.start")
+            int_range(c["shift"]["end"], c["shift"]["start"] + 1, None, w + ".shift.end")
     for i, c in enumerate(body["customers"]):
         w = f"customers[{i}]"
         obj(c, ("customer_id", "token"), w)
         nonempty_str(c["customer_id"], w + ".customer_id")
         nonempty_str(c["token"], w + ".token")
     nonempty_str(body["ops_token"], "ops_token")
+    if "traffic" in body:
+        traffic(body["traffic"])
     _unique([r["restaurant_id"] for r in body["restaurants"]], "restaurant_id")
     _unique([c["courier_id"] for c in body["couriers"]], "courier_id")
     _unique([c["customer_id"] for c in body["customers"]], "customer_id")
     _unique([c["token"] for c in body["couriers"]] + [c["token"] for c in body["customers"]]
             + [body["ops_token"]], "token")
     return body
+
+
+def traffic(t):
+    """Stage 3: at least one entry, first `from` 0, `from` strictly rising, seconds_per_block an integer 5..120."""
+    if type(t) is not list or not t:
+        raise Invalid("traffic must be a non-empty array")
+    prev = None
+    for i, e in enumerate(t):
+        w = f"traffic[{i}]"
+        obj(e, ("from", "seconds_per_block"), w)
+        int_range(e["from"], 0, None, w + ".from")
+        int_range(e["seconds_per_block"], 5, 120, w + ".seconds_per_block")
+        if i == 0 and e["from"] != 0:
+            raise Invalid("traffic[0].from must be 0")
+        if prev is not None and e["from"] <= prev:
+            raise Invalid(f"{w}.from must rise strictly")
+        prev = e["from"]
+    return t
 
 
 def _unique(values, name):
