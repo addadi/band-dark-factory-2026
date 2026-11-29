@@ -15,3 +15,4 @@
   threshold refuses too much on 2-courier days. Next: make the threshold relative to recent offered orders.
 - Chaotic dynamics: small policy changes move single days ±1% either way. "Beats start on every day" needs a margin,
   not a tie-break tweak.
+- Builder A review of 734824a: no findings. Constraint for any policy_opt: st.policy stays JSON-only (journaled each request, replayed after restart, so the same history must give the same decisions), and admit changes it only when it returns True.
