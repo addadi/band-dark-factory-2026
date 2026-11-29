@@ -44,18 +44,20 @@ class Driver:
         for c in self.s.ops("GET", "/couriers").body["couriers"]:
             if not c["route"]: continue
             cid = c["courier_id"]; st = c["route"][0]; o = self.order(st["order_id"])
-            where = (o["dropoff"]["x"], o["dropoff"]["y"]) if st["action"] == "dropoff" else self.restloc(o)
+            where = (o["dropoff"]["x"], o["dropoff"]["y"]) if st["action"] == "dropoff" else (self.restloc(o) if st["action"] == "pickup" else self.restloc(o, second=True))
             arr = self.leave[cid] + self.rate(self.leave[cid]) * (abs(self.loc[cid][0] - where[0]) + abs(self.loc[cid][1] - where[1]))
             if st["action"] == "pickup": arr = max(arr, o["ready_at"])
+            if st["action"] == "second_pickup": arr = max(arr, o["second_ready_at"])
             arr += self.slow.get(cid, 0)
-            ev = "picked_up" if st["action"] == "pickup" else "delivered"
+            ev = {"pickup": "picked_up", "second_pickup": "second_picked_up", "dropoff": "delivered"}[st["action"]]
             key = (arr, cid)
             if best is None or key < best[0]: best = (key, ev, st["order_id"], where)
         return best
 
-    def restloc(self, o):
+    def restloc(self, o, second=False):
+        rid = o["second_restaurant_id"] if second else o["restaurant_id"]
         for r in self.s.world["restaurants"]:
-            if r["restaurant_id"] == o["restaurant_id"]: return (r["location"]["x"], r["location"]["y"])
+            if r["restaurant_id"] == rid: return (r["location"]["x"], r["location"]["y"])
 
     def step(self):
         """perform the earliest report; returns False when nobody has a route"""
@@ -72,7 +74,8 @@ class Driver:
         eq(r.status, 200, "report %s %s %s at %d: %r" % (cid, ev, oid, at, r))
         self.reports.append((cid, ev, oid, at))
         self.loc[cid] = where
-        if ev == "picked_up": self.onboard[cid].append(oid)
+        if ev in ("picked_up", "second_picked_up"):
+            if oid not in self.onboard[cid]: self.onboard[cid].append(oid)     # on board from its first pickup, either kind
         else: self.onboard[cid].remove(oid)
         self.leave[cid] = self.s.hi if r.body["courier"]["route"] else None
         self.dep_from[cid] = where if r.body["courier"]["route"] else None
@@ -91,5 +94,5 @@ class Driver:
         raise Fail("driver did not finish in %d steps" % max_steps)
 
     def expect_courier_part(self, o):
-        r = o["price"] * 70 // 100
+        r = o["price"] * 70 // 100        # both restaurants' parts together
         return min(600 + self.pay.get(o["order_id"], 0), o["price"] - r)

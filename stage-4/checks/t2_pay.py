@@ -15,9 +15,10 @@ def check_ledger(s, d, orders_info):
         check(oid in led, "order %s not delivered" % oid)
         e = led[oid]; o = s.get_order(oid)
         want = d.expect_courier_part(o); rest = o["price"] * 70 // 100
-        if (e["restaurant"], e["courier"], e["platform"]) != (rest, want, o["price"] - rest - want):
-            bad.append("order %s price %d: expected courier %d (pay model %d) got entry %r" % (oid, o["price"], want, d.pay.get(oid, 0), e))
-        if e["restaurant"] + e["courier"] + e["platform"] != o["price"]: bad.append("parts do not sum: %r" % e)
+        sec = rest // 2 if o.get("second_restaurant_id") else 0
+        if (e["restaurant"], e.get("second_restaurant", 0), e["courier"], e["platform"]) != (rest - sec, sec, want, o["price"] - rest - want):
+            bad.append("order %s price %d: expected restaurant %d + second %d, courier %d (pay model %d) got entry %r" % (oid, o["price"], rest - sec, sec, want, d.pay.get(oid, 0), e))
+        if e["restaurant"] + e.get("second_restaurant", 0) + e["courier"] + e["platform"] != o["price"]: bad.append("parts do not sum: %r" % e)
     check(not bad, "\n       ".join(bad))
 
 @test("PAY.1-shared-travel-one-restaurant", "Shared travel: courier = min(600 + pay, price - restaurant); pay = sum over the legs of floor(10*blocks/n) for the n orders on board (capacity 3, three orders from one restaurant)")

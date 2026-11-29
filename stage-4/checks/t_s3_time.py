@@ -42,7 +42,7 @@ def _(s):
 
 @test("S3.5-summary-at", "§9 /summary `at` is the highest accepted at; 0 after reset")
 def _(s):
-    s.reset(); eq(s.summary(), {"at": 0, "accepted": 0, "delivered": 0, "value": 0, "restaurant_total": 0, "courier_total": 0, "platform_total": 0})
+    s.reset(); eq(s.summary(), {"at": 0, "accepted": 0, "delivered": 0, "cancelled": 0, "value": 0, "restaurant_total": 0, "courier_total": 0, "platform_total": 0})
     s.tick(777); eq(s.summary()["at"], 777)
 
 @test("S3.6-travel-time-dispatch", "§3 service never uses its own clock: placed_at / dispatched_at come from `at`, even for at far from wall time", "explicit")

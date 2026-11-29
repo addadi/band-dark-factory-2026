@@ -25,25 +25,32 @@ def history_day(s):
 
 def exp_order(o, t):
     if o["placed_at"] > t: return None
-    e = dict(o); e["eta"] = None        # stage 3: eta is null in a read of the past
-    for f in ("dispatched_at", "picked_up_at", "delivered_at"):
-        if o[f] is not None and o[f] > t: e[f] = None
+    e = dict(o); e["eta"] = None        # eta is null in a read of the past
+    for f in ("dispatched_at", "picked_up_at", "delivered_at", "second_picked_up_at"):
+        if o.get(f) is not None and o[f] > t: e[f] = None
     if e["dispatched_at"] is None: e["courier_id"] = None
-    e["status"] = "delivered" if e["delivered_at"] is not None else "picked_up" if e["picked_up_at"] is not None else "dispatched" if e["dispatched_at"] is not None else "placed"
+    if o.get("cancelled_at") is not None and o["cancelled_at"] > t: e["cancelled_at"] = None
+    if e.get("cancelled_at") is not None:
+        e["status"] = "cancelled"
+    else:
+        two = o.get("second_restaurant_id") is not None
+        picked = e["picked_up_at"] is not None and (not two or e["second_picked_up_at"] is not None)
+        e["status"] = "delivered" if e["delivered_at"] is not None else "picked_up" if picked else "dispatched" if e["dispatched_at"] is not None else "placed"
     return e
 
 def exp_summary(orders, ledger, t):
-    by = {o["order_id"]: o for o in orders}
     placed = [o for o in orders if o["placed_at"] <= t]
-    dl = [o for o in placed if o["delivered_at"] is not None and o["delivered_at"] <= t]
+    canc = {o["order_id"] for o in placed if o.get("cancelled_at") is not None and o["cancelled_at"] <= t}
+    dl = [o for o in placed if o["delivered_at"] is not None and o["delivered_at"] <= t and o["order_id"] not in canc]
     dids = {o["order_id"] for o in dl}
     val = 0
     for o in placed:
+        if o["order_id"] in canc: continue
         if o["order_id"] in dids: val += order_value(o)
         elif t > o["promised_by"] + 1800: val -= o["price"] // 2
     led = [e for e in ledger if e["order_id"] in dids]
-    return {"at": t, "accepted": len(placed), "delivered": len(dl), "value": val,
-            "restaurant_total": sum(e["restaurant"] for e in led), "courier_total": sum(e["courier"] for e in led),
+    return {"at": t, "accepted": len(placed), "delivered": len(dl), "cancelled": len(canc), "value": val,
+            "restaurant_total": sum(e["restaurant"] + e.get("second_restaurant", 0) for e in led), "courier_total": sum(e["courier"] for e in led),
             "platform_total": sum(e["platform"] for e in led)}
 
 def sample_times(orders, mx):

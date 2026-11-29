@@ -14,7 +14,7 @@ def cycle(s, cust, drop, price, at, rid="r1"):
 def _(s):
     s.reset(solo_world())
     o = cycle(s, "u1", {"x": 30, "y": 18}, 8400, 0)
-    eq(s.all_ledger(), [{"order_id": o["order_id"], "courier_id": "c1", "restaurant_id": "r1", "price": 8400, "restaurant": 5880, "courier": 860, "platform": 1660}])
+    eq(s.all_ledger(), [{"order_id": o["order_id"], "courier_id": "c1", "restaurant_id": "r1", "price": 8400, "restaurant": 5880, "courier": 860, "platform": 1660, "second_restaurant_id": None, "second_restaurant": 0}])
     sm = s.summary(); eq((sm["restaurant_total"], sm["courier_total"], sm["platform_total"], sm["delivered"], sm["accepted"]), (5880, 860, 1660, 1, 1))
 
 SPLIT_CASES = [(1000, (10, 13)), (1001, (10, 13)), (1003, (11, 12)), (3000, (40, 12)), (3000, (41, 12)), (3000, (39, 12)), (3000, (10, 12)),
@@ -29,7 +29,7 @@ def _(s):
         # courier must travel back: far dropoffs would be refused later, so reset the courier by starting a fresh world per far case
         e = [x for x in s.all_ledger() if x["order_id"] == o["order_id"]][0]
         r, c, p = split(price, rl, {"x": d[0], "y": d[1]})
-        want = {"order_id": o["order_id"], "courier_id": "c1", "restaurant_id": "r1", "price": price, "restaurant": r, "courier": c, "platform": p}
+        want = {"order_id": o["order_id"], "courier_id": "c1", "restaurant_id": "r1", "price": price, "restaurant": r, "courier": c, "platform": p, "second_restaurant_id": None, "second_restaurant": 0}
         if e != want: bad.append("price %d dropoff %r: expected %r got %r" % (price, d, want, e))
         if e["restaurant"] + e["courier"] + e["platform"] != price: bad.append("parts do not sum to price: %r" % e)
         s.reset(solo_world()); at = 0   # fresh state so the courier is back at the restaurant
