@@ -49,7 +49,8 @@ section.panel { background: var(--sheet); border: 1px solid var(--rule); border-
 .panel h2 small { color: var(--muted); font-weight: 400; font-size: 12px; }
 .row { display: grid; gap: var(--s1) var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px dashed var(--rule); }
 .row:last-child { border-bottom: 0; }
-.courier { grid-template-columns: 5.5rem 7rem 6.5rem 1fr; align-items: center; }
+.courier { grid-template-columns: 5.5rem 7rem 6.5rem 6.5rem 1fr; align-items: center; }
+.shift { font: 12px var(--mono); color: var(--muted); white-space: nowrap; }
 .order { grid-template-columns: 6rem 7rem 3.5rem 1fr; align-items: center; }
 .order .meta { text-align: right; white-space: nowrap; }
 .id { font: 600 14px var(--mono); }
@@ -77,7 +78,7 @@ select { padding: var(--s1) var(--s2); border: 1px solid var(--rule); border-rad
   .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fig output { font-size: 22px; }
   .cols { grid-template-columns: 1fr; }
-  .courier { grid-template-columns: auto auto 1fr; }
+  .courier { grid-template-columns: auto auto auto 1fr; }
   .courier .route { grid-column: 1 / -1; }
   .order { grid-template-columns: auto auto 1fr; }
   .order .meta { grid-column: 1 / -1; text-align: left; }
@@ -195,12 +196,14 @@ function renderCouriers(list) {
       el("span", { class: "id" }, c.courier_id),
       load,
       el("span", { class: "badge st-" + c.status, testid: "courier-" + c.courier_id + "-status" }, c.status),
+      el("span", { class: "shift", testid: "courier-" + c.courier_id + "-shift", title: "shift (seconds of the day)" },
+        c.shift ? c.shift.start + "-" + c.shift.end : ""),
       el("span", { class: "route", testid: "courier-" + c.courier_id + "-route" }, routeText(c.route)));
     return row;
   });
   $("couriers").replaceChildren(...rows);
   $("couriers-empty").hidden = rows.length > 0;
-  $("courier-count").textContent = rows.length ? rows.length + " on shift" : "";
+  $("courier-count").textContent = rows.length ? rows.length + " couriers" : "";
 }
 
 function renderOrders(page, status) {

@@ -24,6 +24,11 @@ def seed(s, n_orders=64):
              for i in range(6)]
     cours = [{"courier_id": f"c{i}", "location": {"x": 40 + 35 * i, "y": 60 + 20 * (i % 4)}, "token": f"k{i}",
               "capacity": 1 + i % 4} for i in range(1, 10)]
+    for i, c in enumerate(cours):  # stage 3: some couriers work shifts (one already over at the day's end)
+        if i % 3 == 1:
+            c["shift"] = {"start": 0, "end": 28800}
+        elif i == 5:
+            c["shift"] = {"start": 0, "end": 1800}
     body = {"restaurants": rests, "couriers": cours,
             "customers": [{"customer_id": f"u{i}", "token": f"t{i}"} for i in range(5)], "ops_token": "ops-secret"}
     assert s.req("POST", "/_test/reset", body)[0] == 204
@@ -101,6 +106,10 @@ class Console(unittest.TestCase):
             self.assertEqual(rows.nth(i).get_attribute("data-testid"), f"courier-{cid}")
             self.assertEqual(self.tid(p, f"courier-{cid}-status").inner_text(), c["status"])
             self.assertEqual(self.tid(p, f"courier-{cid}-load").inner_text(), f"{len(c['order_ids'])}/{c['capacity']}")
+            sh = c["shift"]
+            for got in (self.tid(p, f"courier-{cid}-shift").text_content(),
+                        self.tid(p, f"courier-{cid}-shift").inner_text()):  # rendered text too: no CSS-generated text
+                self.assertEqual(got, f"{sh['start']}-{sh['end']}" if sh else "")
             self.assertEqual(self.tid(p, f"courier-{cid}-route").text_content(),
                              " > ".join(f"{st['action']} {st['order_id']}" for st in c["route"]))
         orders = api("/orders?limit=50" + (f"&status={status}" if status else ""))["orders"]
