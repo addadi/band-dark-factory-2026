@@ -82,3 +82,4 @@ Auditor: stage audit, planted faults, upgrade from both earlier builds, console 
 
 ## Updates
 - 15:10 R17: 50-in-flight budget p99 ≤ 400 ms, max ≤ 500 ms (sequential unchanged). B3 at 39624da is inside it; commit the numbers, no re-measure.
+- 15:11 Working rule (time sink: every other slice passed at 15:10; waiting on O2 until 15:45 repeats stage 2's biggest sink): O2 RESULT time box moved to **15:25**. The selector flips to "opt" only with held-out evidence (no day below start, no broken day, slowest request < 500 ms). Freeze and VERIFY follow at once; otherwise start ships and the candidate carries to stage 4.
