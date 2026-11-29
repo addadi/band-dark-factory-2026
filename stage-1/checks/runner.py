@@ -30,6 +30,7 @@ def main():
         sec = section(tid)
         return sec in secs or any(tid == w or tid.startswith(w) or sec == w for w in want)
     svc = lib.Svc(base)
+    svc.base_url = base
     ctx = type("Ctx", (), {"svc": svc, "base": base})
     run = passed = failed = skipped = 0
     covered, failedids = set(), []
