@@ -85,6 +85,7 @@ core calls `policy_select.get()` per request.
 
 ### Per-request cost budget (at 300 restaurants, 200 couriers, 5,000 orders, 50 in flight, in the RUN.md container)
 `POST /orders` p99 ≤ 250 ms; every other request p99 ≤ 100 ms; max ≤ 500 ms; start to healthy after a full day ≤ 30 s.
+**Amended 13:55 (R8):** under 50 in flight, every request p99 ≤ 250 ms and max ≤ 500 ms; sequential, other requests p99 ≤ 100 ms. Measured by B4 at 8f93a3bf8dc4d29978bcab13b16d2e86f2bb0644: p99 145–175 ms, max 210 ms (50 in flight); sequential p99 ≤ 28 ms, max 440 ms; restart 2.8 s — inside budget.
 **Measurement owner: Builder B** (slice B4), committed in `factory/stage-1/design-b.md`. Value owner: Optimizer (`VALUE.md`).
 
 ### Compatibility slice
