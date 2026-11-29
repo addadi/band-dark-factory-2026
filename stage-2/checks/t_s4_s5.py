@@ -19,7 +19,7 @@ def _(s):
     s.reset()
     eq(s.ops("GET", "/orders").body, {"orders": [], "has_more": False}, "orders after reset")
     for c in s.world["couriers"]:
-        eq(s.get_courier(c["courier_id"]), {"courier_id": c["courier_id"], "status": "idle", "location": c["location"], "order_id": None, "delivered_count": 0}, "courier")
+        eq(s.get_courier(c["courier_id"]), crec(c["courier_id"], c["location"]), "courier")
     eq(s.summary()["at"], 0, "summary.at")
     r = s.tick(0); eq(r.status, 200, "tick at 0 after reset (highest at is 0, not 5000)")
     eq(s.ops("GET", "/ledger").body, {"entries": [], "has_more": False}, "ledger")

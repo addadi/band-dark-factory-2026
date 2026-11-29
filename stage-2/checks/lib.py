@@ -32,7 +32,7 @@ ERR_CODES = {"unauthenticated", "forbidden", "not_found", "validation_failed", "
              "wrong_order", "wrong_state", "not_ready", "idempotency_key_reuse"}
 ORDER_KEYS = {"order_id", "customer_id", "restaurant_id", "dropoff", "price", "status", "placed_at", "ready_at",
               "promised_by", "courier_id", "dispatched_at", "picked_up_at", "delivered_at"}
-COURIER_KEYS = {"courier_id", "status", "location", "order_id", "delivered_count"}
+COURIER_KEYS = {"courier_id", "status", "location", "order_id", "delivered_count", "capacity", "order_ids", "route"}
 LEDGER_KEYS = {"order_id", "courier_id", "restaurant_id", "price", "restaurant", "courier", "platform"}
 SUMMARY_KEYS = {"at", "accepted", "delivered", "value", "restaurant_total", "courier_total", "platform_total"}
 
@@ -57,19 +57,30 @@ def order_value(o):
 
 
 class Monitor:
-    """Asserts every invariant stated over all responses on every response seen (serial driver)."""
+    """Asserts every invariant stated over all responses on every response seen (serial driver). Stage 2 model:
+    per courier capacity, held orders (dispatch order), route; per order status/promised_by/locations."""
     def __init__(self):
         self.reset_model()
         self.paused = False
         self.seen = 0
     def reset_model(self):
         self.known = True
-        self.couriers = {}   # id -> [status, order_id]
-        self.orders = {}     # id -> dict(status, promised_by)
+        self.dirty = False
+        self.couriers = {}   # id -> dict(cap, held[list], route[list of (oid, action)], loc)
+        self.orders = {}     # id -> dict(status, promised_by, rest_loc, drop, courier)
+        self.rests = {}
     def disable(self):
         self.known = False
+    def seed(self, world):
+        self.reset_model()
+        self.rests = {r["restaurant_id"]: (r["location"]["x"], r["location"]["y"]) for r in world["restaurants"]}
+        self.couriers = {c["courier_id"]: {"cap": c.get("capacity", 1), "held": [], "route": [],
+                                            "loc": (c["location"]["x"], c["location"]["y"])} for c in world["couriers"]}
+    @property
+    def live(self):
+        return self.known and not self.dirty and not self.paused
 
-    def observe(self, method, path, req, resp):
+    def observe(self, method, path, req, resp, replay=False):
         self.seen += 1
         if resp.dt > (10.0 if path.startswith("/_test/") else 1.0):
             raise Fail("%s %s took %.2fs, limit 1 s (10 s for reset/import)" % (method, path, resp.dt))
@@ -83,46 +94,75 @@ class Monitor:
                 raise Fail("%s %s: unknown error code %r" % (method, path, b["error"]["code"]))
             return
         if path == "/_test/reset" and resp.status == 204:
-            self.reset_model(); return
+            return   # Svc.reset seeds the model with the world
         if path == "/_test/import" and resp.status == 204:
             self.disable(); return
         if method != "POST":
             self._read(method, path, resp); return
-        if path == "/orders" and resp.status == 201:
-            b = resp.body
-            if not (isinstance(b, dict) and set(b) == {"order", "dispatches"}):
-                raise Fail("POST /orders 201 body must be exactly {order, dispatches} (§6), got %r" % resp.raw[:200])
+        p = path.split("?")[0]
+        b = resp.body
+        if p == "/orders" and resp.status == 201:
+            if not (isinstance(b, dict) and set(b) == {"order", "dispatches", "routes"}):
+                raise Fail("POST /orders 201 body must be exactly {order, dispatches, routes} (Routes), got %r" % resp.raw[:200])
             self.check_order_obj(b["order"], "POST /orders")
-            if self.paused: return
-            self.orders[b["order"]["order_id"]] = {"status": "placed", "promised_by": b["order"]["promised_by"]}
-            self._dispatches(b["dispatches"], req.get("at"), b["order"], None)
-        elif path.startswith("/couriers/") and path.endswith("/reports") and resp.status == 200:
-            b = resp.body
-            if not (isinstance(b, dict) and set(b) == {"courier", "dispatches"}):
-                raise Fail("report 200 body must be exactly {courier, dispatches} (§7), got %r" % resp.raw[:200])
+            self._struct(b["dispatches"], b["routes"])
+            if replay: return
+            if not self.live:
+                if self.paused: self.dirty = True
+                return
+            o = b["order"]
+            self.orders[o["order_id"]] = {"status": "placed", "promised_by": o["promised_by"], "rest": o["restaurant_id"],
+                                          "drop": (o["dropoff"]["x"], o["dropoff"]["y"]), "courier": None}
+            self._apply(b["dispatches"], b["routes"], req.get("at"), None, None, o, None)
+        elif p.startswith("/couriers/") and p.endswith("/reports") and resp.status == 200:
+            if not (isinstance(b, dict) and set(b) == {"courier", "dispatches", "routes"}):
+                raise Fail("report 200 body must be exactly {courier, dispatches, routes} (Reports), got %r" % resp.raw[:200])
             self.check_courier_obj(b["courier"], "report")
-            if self.paused: return
-            cid = path.split("/")[2]
-            c = self.couriers.get(cid)
-            if c is not None and self.known:
-                if req.get("event") == "picked_up":
-                    c[0] = "to_dropoff"; self.orders[req["order_id"]]["status"] = "picked_up"
-                elif req.get("event") == "delivered":
-                    self.orders[req["order_id"]]["status"] = "delivered"; c[0] = "idle"; c[1] = None
-            self._dispatches(b["dispatches"], req.get("at"), None, b["courier"])
-        elif path == "/ticks" and resp.status == 200:
-            b = resp.body
-            if not (isinstance(b, dict) and set(b) == {"dispatches"}):
-                raise Fail("tick 200 body must be exactly {dispatches} (§8), got %r" % resp.raw[:200])
-            if self.paused: return
-            self._dispatches(b["dispatches"], req.get("at"), None, None)
+            self._struct(b["dispatches"], b["routes"])
+            if replay: return
+            if not self.live:
+                if self.paused: self.dirty = True
+                return
+            cid = p.split("/")[2]
+            self._apply(b["dispatches"], b["routes"], req.get("at"), cid, (req.get("event"), req.get("order_id")), None, b["courier"])
+        elif p == "/ticks" and resp.status == 200:
+            if not (isinstance(b, dict) and set(b) == {"dispatches", "routes"}):
+                raise Fail("tick 200 body must be exactly {dispatches, routes} (Routes), got %r" % resp.raw[:200])
+            self._struct(b["dispatches"], b["routes"])
+            if replay: return
+            if not self.live:
+                if self.paused: self.dirty = True
+                return
+            self._apply(b["dispatches"], b["routes"], req.get("at"), None, None, None, None)
 
     def _read(self, method, path, resp):
         b = resp.body
-        if path.startswith("/orders/") and resp.status == 200:
+        p = path.split("?")[0]
+        if p.startswith("/orders/") and resp.status == 200 and "as_of" not in path:
             self.check_order_obj(b, "GET " + path)
-        elif path.startswith("/couriers/") and resp.status == 200:
-            self.check_courier_obj(b, "GET " + path)
+        elif p == "/couriers" and resp.status == 200:
+            if not (isinstance(b, dict) and set(b) == {"couriers"} and isinstance(b["couriers"], list)):
+                raise Fail("GET /couriers must be {couriers: [...]}, got %r" % resp.raw[:200])
+            ids = [c.get("courier_id") for c in b["couriers"]]
+            if ids != sorted(ids): raise Fail("GET /couriers must be in courier_id order, got %r" % ids[:6])
+            for c in b["couriers"]:
+                self.check_courier_obj(c, "GET /couriers"); self._vs_model(c)
+        elif p.startswith("/couriers/") and resp.status == 200:
+            self.check_courier_obj(b, "GET " + path); self._vs_model(b)
+
+    def _vs_model(self, c):
+        if not self.live: return
+        m = self.couriers.get(c["courier_id"])
+        if m is None: return
+        want_route = [{"order_id": o, "action": a} for o, a in m["route"]]
+        if c["route"] != want_route:
+            raise Fail("courier %s route %r differs from the routes the responses gave: %r" % (c["courier_id"], c["route"], want_route))
+        if c["order_ids"] != m["held"]:
+            raise Fail("courier %s order_ids %r != orders dispatched to it in dispatch order %r" % (c["courier_id"], c["order_ids"], m["held"]))
+        if c["capacity"] != m["cap"]:
+            raise Fail("courier %s capacity %r != %r" % (c["courier_id"], c["capacity"], m["cap"]))
+        if (c["location"]["x"], c["location"]["y"]) != m["loc"]:
+            raise Fail("courier %s location %r != stop of its last report %r" % (c["courier_id"], c["location"], m["loc"]))
 
     def check_order_obj(self, o, where):
         if not (isinstance(o, dict) and set(o) == ORDER_KEYS):
@@ -131,8 +171,6 @@ class Monitor:
             raise Fail("%s: bad order status %r" % (where, o["status"]))
         for k in ("price", "placed_at", "ready_at", "promised_by"):
             if not is_int(o[k]): raise Fail("%s: %s must be an integer, got %r" % (where, k, o[k]))
-        for k in ("courier_id", "dispatched_at", "picked_up_at", "delivered_at"):
-            pass
         if o["status"] == "placed":
             if not (o["courier_id"] is None and o["dispatched_at"] is None and o["picked_up_at"] is None and o["delivered_at"] is None):
                 raise Fail("%s: placed order carries dispatch fields: %r" % (where, o))
@@ -142,35 +180,102 @@ class Monitor:
 
     def check_courier_obj(self, c, where):
         if not (isinstance(c, dict) and set(c) == COURIER_KEYS):
-            raise Fail("%s: courier must have exactly the §7 fields, got %r" % (where, c))
+            raise Fail("%s: courier must have exactly the stage-2 record fields, got %r" % (where, c))
         if c["status"] not in ("idle", "to_pickup", "to_dropoff"):
             raise Fail("%s: bad courier status %r" % (where, c["status"]))
-        if (c["status"] == "idle") != (c["order_id"] is None):
-            raise Fail("%s: order_id must be null exactly when idle: %r" % (where, c))
         loc = c["location"]
         if not (isinstance(loc, dict) and set(loc) == {"x", "y"} and is_int(loc["x"]) and is_int(loc["y"])):
             raise Fail("%s: bad location %r" % (where, loc))
         if not is_int(c["delivered_count"]): raise Fail("%s: delivered_count must be int" % where)
+        if not (is_int(c["capacity"]) and 1 <= c["capacity"] <= 4): raise Fail("%s: capacity must be an integer 1..4: %r" % (where, c))
+        if not (isinstance(c["order_ids"], list) and all(isinstance(x, str) for x in c["order_ids"])):
+            raise Fail("%s: order_ids must be a list of ids" % where)
+        route = c["route"]
+        if not (isinstance(route, list) and all(isinstance(x, dict) and set(x) == {"order_id", "action"} and x["action"] in ("pickup", "dropoff") for x in route)):
+            raise Fail("%s: route must be a list of {order_id, action}: %r" % (where, route))
+        if len(c["order_ids"]) > c["capacity"]: raise Fail("%s: §Capacity 2: holds %d orders, capacity %d" % (where, len(c["order_ids"]), c["capacity"]))
+        want = "idle" if not route else ("to_pickup" if route[0]["action"] == "pickup" else "to_dropoff")
+        if c["status"] != want: raise Fail("%s: status %r must follow the first stop of the route %r" % (where, c["status"], route[:1]))
+        if c["order_id"] != (route[0]["order_id"] if route else None): raise Fail("%s: order_id must be the first stop's order or null: %r" % (where, c))
+        held = set(c["order_ids"])
+        needed = [x for x in route]
+        if {x["order_id"] for x in route} != held: raise Fail("%s: route stops %r do not cover exactly the held orders %r" % (where, route, c["order_ids"]))
 
-    def _dispatches(self, ds, at, placed_order, courier_obj):
+    def _struct(self, ds, routes):
         if not isinstance(ds, list): raise Fail("dispatches must be an array")
-        seen_c, seen_o = set(), set()
         for d in ds:
             if not (isinstance(d, dict) and set(d) == {"courier_id", "order_id"}):
                 raise Fail("a dispatch is exactly {courier_id, order_id} (§8), got %r" % (d,))
-            if d["courier_id"] in seen_c or d["order_id"] in seen_o:
-                raise Fail("§8: one response never names a courier or an order twice: %r" % (ds,))
-            seen_c.add(d["courier_id"]); seen_o.add(d["order_id"])
-            if not self.known: continue
-            c = self.couriers.get(d["courier_id"])
-            o = self.orders.get(d["order_id"])
-            if c is None or o is None:
-                raise Fail("dispatch names an unknown courier/order: %r" % (d,))
-            if c[0] != "idle":
-                raise Fail("§1.3/§1.2: dispatch to a courier who is not idle (%s): %r" % (c[0], d))
+        if len({d["order_id"] for d in ds}) != len(ds):
+            raise Fail("§8: one response never names an order twice: %r" % (ds,))
+        if not isinstance(routes, list): raise Fail("routes must be an array")
+        seen = set()
+        for r in routes:
+            if not (isinstance(r, dict) and set(r) == {"courier_id", "stops"} and isinstance(r["stops"], list)
+                    and all(isinstance(x, dict) and set(x) == {"order_id", "action"} and x["action"] in ("pickup", "dropoff") for x in r["stops"])):
+                raise Fail("a routes item is exactly {courier_id, stops:[{order_id, action}]}, got %r" % (r,))
+            if r["courier_id"] in seen: raise Fail("Routes: a response names a courier at most once in routes: %r" % (routes,))
+            seen.add(r["courier_id"])
+
+    def _needed(self, held, picked):
+        """exact multiset of stops a courier's route must hold"""
+        out = []
+        for o in held:
+            if o not in picked: out.append((o, "pickup"))
+            out.append((o, "dropoff"))
+        return out
+
+    def _valid_route(self, stops, held, picked):
+        if sorted(stops) != sorted(self._needed(held, picked)): return False
+        pos = {s: i for i, s in enumerate(stops)}
+        for o in held:
+            if (o, "pickup") in pos and pos[(o, "pickup")] > pos[(o, "dropoff")]: return False
+        return True
+
+    def _apply(self, ds, routes, at, reporter, report, placed_order, courier_obj):
+        before = {k: list(v["route"]) for k, v in self.couriers.items()}
+        picked = {oid for oid, o in self.orders.items() if o["status"] == "picked_up"}
+        if report is not None:
+            ev, oid = report
+            c = self.couriers[reporter]
+            stop = (oid, "pickup" if ev == "picked_up" else "dropoff")
+            if not c["route"] or c["route"][0] != stop:
+                raise Fail("Reports: a report was accepted but %r is not the first stop of courier %s route %r" % (stop, reporter, c["route"][:2]))
+            c["route"].pop(0)
+            o = self.orders[oid]
+            if ev == "picked_up":
+                o["status"] = "picked_up"; picked.add(oid); c["loc"] = self.rests[o["rest"]]
+            else:
+                o["status"] = "delivered"; c["held"].remove(oid); picked.discard(oid); c["loc"] = o["drop"]
+        # dispatches
+        for d in ds:
+            c = self.couriers.get(d["courier_id"]); o = self.orders.get(d["order_id"])
+            if c is None or o is None: raise Fail("dispatch names an unknown courier/order: %r" % (d,))
+            if len(c["held"]) >= c["cap"]:
+                raise Fail("§Capacity 3: dispatch to courier %s that already holds %d of capacity %d: %r" % (d["courier_id"], len(c["held"]), c["cap"], d))
             if o["status"] != "placed":
-                raise Fail("§1.1/§1.3: dispatch of an order already %s: %r" % (o["status"], d))
-            c[0] = "to_pickup"; c[1] = d["order_id"]; o["status"] = "dispatched"
+                raise Fail("§1.1/§Capacity 3: dispatch of an order already %s: %r" % (o["status"], d))
+            c["held"].append(d["order_id"]); c["route"] += [(d["order_id"], "pickup"), (d["order_id"], "dropoff")]
+            o["status"] = "dispatched"; o["courier"] = d["courier_id"]
+        # routes
+        for r in routes:
+            cid = r["courier_id"]; c = self.couriers.get(cid)
+            if c is None: raise Fail("routes item for an unknown courier %r" % cid)
+            stops = [(x["order_id"], x["action"]) for x in r["stops"]]
+            if not self._valid_route(stops, c["held"], picked):
+                raise Fail("Routes: route for %s is not a valid route for the orders it holds %r (picked up %r): %r" % (cid, c["held"], sorted(picked & set(c["held"])), stops))
+            if cid != reporter and before[cid] and stops[:1] != before[cid][:1]:
+                raise Fail("Routes: a courier on its way keeps its next stop: %s was on its way to %r, new route starts %r" % (cid, before[cid][0], stops[:1]))
+            if stops == before[cid]:
+                raise Fail("R10: routes item for %s repeats its unchanged route %r" % (cid, stops))
+            c["route"] = stops
+        hit = {r["courier_id"] for r in routes}
+        for cid, c in self.couriers.items():
+            if c["route"] != before[cid] and cid not in hit:
+                raise Fail("R10: courier %s route changed (%r -> %r) but the response has no routes item for it" % (cid, before[cid], c["route"]))
+            if not self._valid_route(c["route"], c["held"], picked):
+                raise Fail("Routes: courier %s route %r is not exactly the stops of its held orders %r" % (cid, c["route"], c["held"]))
+        # placed order consistency
         if placed_order is not None:
             mine = [d for d in ds if d["order_id"] == placed_order["order_id"]]
             if mine and placed_order["status"] != "dispatched":
@@ -180,18 +285,18 @@ class Monitor:
             if mine and not (placed_order["courier_id"] == mine[0]["courier_id"] and placed_order["dispatched_at"] == at):
                 raise Fail("§8: dispatched order must carry courier_id and dispatched_at = at: %r" % (placed_order,))
         if courier_obj is not None:
-            mine = [d for d in ds if d["courier_id"] == courier_obj["courier_id"]]
-            if mine and not (courier_obj["status"] == "to_pickup" and courier_obj["order_id"] == mine[0]["order_id"]):
-                raise Fail("§7: courier must be shown as this response's own dispatches leave it: %r vs %r" % (courier_obj, mine))
-            if not mine and courier_obj["status"] == "to_pickup":
-                raise Fail("§7: courier shown to_pickup with no dispatch in this response: %r" % (courier_obj,))
-        # §1.4
-        if self.known and is_int(at):
-            idle = [k for k, v in self.couriers.items() if v[0] == "idle"]
+            m = self.couriers[courier_obj["courier_id"]]
+            if courier_obj["route"] != [{"order_id": o, "action": a} for o, a in m["route"]]:
+                raise Fail("Reports: courier shown must have the route this response leaves it with: %r vs %r" % (courier_obj["route"], m["route"]))
+            if courier_obj["order_ids"] != m["held"]:
+                raise Fail("Reports: courier order_ids %r != held %r" % (courier_obj["order_ids"], m["held"]))
+        # §1.4 (idle = holds no order)
+        if is_int(at):
+            idle = [k for k, v in self.couriers.items() if not v["held"]]
             if idle:
                 for oid, o in self.orders.items():
                     if o["status"] == "placed" and o["promised_by"] < at:
-                        raise Fail("§1.4: response at=%d leaves courier(s) %s idle while order %s is undispatched past promised_by=%d"
+                        raise Fail("§1.4: response at=%d leaves courier(s) %s holding nothing while order %s is undispatched past promised_by=%d"
                                    % (at, idle[:3], oid, o["promised_by"]))
 
 
@@ -244,12 +349,7 @@ class Svc:
                         replay = True        # a replayed response: the model already applied it
                     else:
                         self.seen_keys[rk] = resp.raw
-                if replay:
-                    was, self.mon.paused = self.mon.paused, True
-                    try: self.mon.observe(method, path, req, resp)
-                    finally: self.mon.paused = was
-                else:
-                    self.mon.observe(method, path, req, resp)
+                self.mon.observe(method, path, req, resp, replay=replay)
         return resp
 
     # ---- world
@@ -259,7 +359,7 @@ class Svc:
         eq(r.status, 204, "POST /_test/reset")
         self.world = w
         self.seen_keys = {}
-        self.mon.couriers = {c["courier_id"]: ["idle", None] for c in w["couriers"]}
+        self.mon.seed(w)
         return w
 
     def ops(self, method, path, body=None, **kw):
@@ -372,3 +472,11 @@ def wide_world(n=60):
     w = std_world()
     w["couriers"] = [{"courier_id": "c%03d" % i, "location": {"x": 10 + i % 5, "y": 12 + i % 7}, "token": "tc%03d" % i} for i in range(n)]
     return w
+
+
+def crec(cid, loc, cap=1, order_ids=(), route=(), delivered=0):
+    """expected stage-2 courier record"""
+    route = [{"order_id": o, "action": a} for o, a in route]
+    st = "idle" if not route else ("to_pickup" if route[0]["action"] == "pickup" else "to_dropoff")
+    return {"courier_id": cid, "status": st, "location": loc, "order_id": route[0]["order_id"] if route else None,
+            "delivered_count": delivered, "capacity": cap, "order_ids": list(order_ids), "route": route}

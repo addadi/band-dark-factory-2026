@@ -16,7 +16,7 @@ def start(s, world=None, rid="r1", drop=None, price=10000, at=0, cust="u1"):
 def _(s):
     s.reset()
     for c in s.world["couriers"]:
-        want = {"courier_id": c["courier_id"], "status": "idle", "location": c["location"], "order_id": None, "delivered_count": 0}
+        want = crec(c["courier_id"], c["location"])
         eq(s.cour(c["courier_id"], "GET", "/couriers/" + c["courier_id"]).body, want, "own")
         eq(s.ops("GET", "/couriers/" + c["courier_id"]).body, want, "ops")
 
@@ -30,7 +30,7 @@ def _(s):
     c = s.get_courier(cid); eq((c["status"], c["order_id"]), ("to_pickup", o["order_id"]), "courier after dispatch")
     at = max(cur["ready_at"], cur["dispatched_at"]) + 7
     r = s.report(cid, "picked_up", o["order_id"], at); eq(r.status, 200, repr(r))
-    eq(r.body["courier"], {"courier_id": cid, "status": "to_dropoff", "location": {"x": 200, "y": 100}, "order_id": o["order_id"], "delivered_count": 0}, "courier in response")
+    eq(r.body["courier"], crec(cid, {"x": 200, "y": 100}, order_ids=[o["order_id"]], route=[(o["order_id"], "dropoff")]), "courier in response")
     eq(r.body["dispatches"], [], "nothing to dispatch")
     g = s.get_order(o["order_id"]); eq(g["status"], "picked_up"); eq(g["picked_up_at"], at); eq(g["courier_id"], cid)
     eq(s.get_courier(cid), r.body["courier"], "GET agrees")
@@ -45,7 +45,7 @@ def _(s):
     at = max(cur["ready_at"], cur["dispatched_at"])
     eq(s.report(cid, "picked_up", o["order_id"], at).status, 200)
     r = s.report(cid, "delivered", o["order_id"], at + 500); eq(r.status, 200, repr(r))
-    eq(r.body["courier"], {"courier_id": cid, "status": "idle", "location": {"x": 150, "y": 120}, "order_id": None, "delivered_count": 1}, "courier in response")
+    eq(r.body["courier"], crec(cid, {"x": 150, "y": 120}, delivered=1), "courier in response")
     g = s.get_order(o["order_id"]); eq(g["status"], "delivered"); eq(g["delivered_at"], at + 500); eq(g["picked_up_at"], at)
     eq(s.get_courier(cid)["delivered_count"], 1)
     eq([e["order_id"] for e in s.all_ledger()], [o["order_id"]])
