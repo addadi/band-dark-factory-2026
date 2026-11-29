@@ -37,3 +37,13 @@
   40 days, where the stage-1/2 tuning-style changes (λ, thresholds) swung both ways.
 - A Tester check that expects 201 can be the policy refusing correctly: rebuild the scenario from /_test/export (the
   idem table keeps the refused request body) and work the arithmetic, without reading the check.
+
+## Stage 4
+- Missed the 16:50 box (RESULT 17:16, after the Lead's 17:30 extension). Between 15:59 and 17:11 I sent nothing
+  while the turn processed queued messages. Fix: before each long step, run `date` and compare it with the box.
+  If less than 15 minutes are left, send RESULT on what is proven.
+- The stage-4 stand-in core did not match B's core (small s11 60,717 vs 70,425). Once the real core lands, measure
+  only on it. A stand-in is for building the policy, not for numbers that ship.
+- The flip rule as ruled (R at 17:15): a day below start on any set, tuning included, blocks the flip.
+  The capacity change hurts 2-courier days in stages 2 and 4. Next time, test a candidate on all small days of
+  every set first; they run in seconds.
