@@ -1,0 +1,38 @@
+[
+ {
+  "id": "h01",
+  "rank": 1,
+  "clause": "\u00a72 restart",
+  "file": "app/core.py",
+  "pattern": "            for sk in sub\\[\"del\"\\]:\\n                tgt\\.pop\\(sk, None\\)",
+  "repl": "            pass",
+  "why": "replay ignores nested policy deletions"
+ },
+ {
+  "id": "h02",
+  "rank": 2,
+  "clause": "\u00a72 restart",
+  "file": "app/core.py",
+  "pattern": "        for k in d\\[\"del\"\\]:\\n            pol\\.pop\\(k, None\\)",
+  "repl": "        pass",
+  "why": "replay ignores top-level policy deletions"
+ },
+ {
+  "id": "h03",
+  "rank": 3,
+  "clause": "\u00a72 restart",
+  "file": "app/core.py",
+  "pattern": "if sk not in pv or pv\\[sk\\] != sv\\}",
+  "repl": "if sk not in pv}",
+  "why": "diff omits changed (not new) nested policy keys"
+ },
+ {
+  "id": "h04",
+  "rank": 4,
+  "clause": "\u00a72 restart",
+  "file": "app/core.py",
+  "pattern": "\"policy_d\": self\\._policy_diff\\(\\),",
+  "repl": "\"policy_d\": {\"set\": {}, \"del\": [], \"sub\": {}},",
+  "why": "journal carries no policy changes"
+ }
+]

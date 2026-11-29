@@ -36,3 +36,13 @@ Catch rate 14/18 (the survivors below).
 - g18 equivalent: `server.py` sorts the courier ids itself (`GET /couriers` handler, line 152), so the core's order is not observable over HTTP — confirmed in the g18 copy.
 
 Catch rate: 15/18 detected; 3 equivalent (g02, g11, g18); no open survivor.
+
+## B3-fix code (journal policy diff, 582c381) — planted on changed lines only (`audit/faults_b3.json`), sections S2 CAP CAPA UPG PST
+| id | fault | result |
+|---|---|---|
+| h01 | replay ignores nested policy deletions | survived — also invisible in my restart check (equivalent in the days played) |
+| h02 | replay ignores top-level policy deletions | survived — same |
+| h03 | diff omits changed (not new) nested policy keys | SURVIVED; my restart check (`/var/tmp/dx-auditor/polrestart.py`: 14 orders, 3 couriers capacity 2, kill -9, compare export) shows the policy differs after the restart |
+| h04 | journal carries no policy changes | SURVIVED; same check: state differs after the restart |
+
+CAP.6 passes on h03 and h04 although the journal then loses the policy plans. The lost plans change later decisions only, never a response already sent, so no requirement clause breaks (§2 "every response … stays true"): note for the next stage, not a blocker.
