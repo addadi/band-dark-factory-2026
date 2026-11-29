@@ -68,3 +68,5 @@ run 69 passed 69 failed 0 skipped 0          (stage-1/checks/run.sh against the 
 The 50-in-flight mix is 49 customers placing orders + 1 ops ticking (POST /orders budget p99 250 ms). Latency/startup at
 the largest volume are Builder B's measurement (B4); these are preparation numbers.
 Host unit tests: `cd stage-1 && python3.12 -m unittest discover -s tests_a -t .` → Ran 35 tests OK.
+
+Shipped checks, rev 1cad9c2c36544676c2038b0abf044dc7c381b6cd (host mode, under the lock, load 11.1): `stage 1: pass`, `stage 2: fail` (overshoot), `highest contiguous stage: 1`, `claimed stage: 1` — report /var/tmp/band-v7/checks/builder-a-1cad9c2/report.json.
