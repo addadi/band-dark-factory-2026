@@ -19,7 +19,8 @@ def history_day(s):
         if not d.step(): break
     s.tick(s.hi + 4000)         # time passes: orders still in flight pass promised_by + 1800
     d.step() if d.next_event() else None
-    s.tick(s.hi + 3000)
+    r = s.order("u1", "r1", {"x": 16, "y": 14}, 7777, s.hi + 10); check(r.status in (201, 409), repr(r))
+    s.tick(s.hi + 6000)         # that last order is never driven: undelivered past promised_by + 1800
     return s.all_orders(), s.all_ledger()
 
 def exp_order(o, t):
@@ -83,7 +84,8 @@ def _(s):
         if len(bad) > 5: break
     check(not bad, "\n       ".join(bad))
     eq(s.ops("GET", "/summary?as_of=%d" % mx).body, cur, "as_of = highest at equals the current summary")
-    check(any(exp_summary(orders, ledger, t)["value"] < 0 for t in sample_times(orders, mx)), "scenario reached a negative value")
+    check(any(t > o["promised_by"] + 1800 and not (o["delivered_at"] is not None and o["delivered_at"] <= t) for o in orders for t in sample_times(orders, mx)),
+          "scenario: no order was undelivered past promised_by + 1800 at a sampled time")
 
 @test("PST.3-as-of-undelivered-past-promise", "Reading the past: an order delivered later is undelivered at T; at T > promised_by+1800 it counts -floor(price/2) even though it was delivered afterwards")
 def _(s):

@@ -311,6 +311,7 @@ class Svc:
         self.seen_keys = {}
         self.hi = 0
         self.listeners = []
+        self.leave = {}
         self.lock = threading.Lock()
 
     def key(self):
@@ -354,8 +355,21 @@ class Svc:
                 self.mon.observe(method, path, req, resp, replay=replay)
                 if resp.status in (200, 201) and method == "POST" and is_int(req.get("at")) and not path.startswith("/_test"):
                     self.hi = max(self.hi, req["at"])
+                    self._track_leave(req["at"], resp)
                     for fn in self.listeners: fn(req["at"], resp)
         return resp
+
+    def _track_leave(self, at, resp):
+        # §Routes: a courier given a route leaves at that response's `at` (kept while it is on its way)
+        b = resp.body
+        if not isinstance(b, dict): return
+        for r in b.get("routes", []) or []:
+            cid = r.get("courier_id")
+            if cid not in self.leave: continue
+            if r["stops"]:
+                if self.leave[cid] is None: self.leave[cid] = at
+            else:
+                self.leave[cid] = None
 
     # ---- world
     def reset(self, world=None):
@@ -366,6 +380,7 @@ class Svc:
         self.seen_keys = {}
         self.hi = 0
         self.listeners = []
+        self.leave = {c["courier_id"]: None for c in w["couriers"]}
         self.mon.seed(w)
         return w
 

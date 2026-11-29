@@ -14,8 +14,7 @@ def _(s):
     check(not bad, "\n       ".join(bad))
     eq(s.get_order(o["order_id"])["order_id"], o["order_id"], "invalid reset changed nothing")
     for v in (1, 2, 3, 4):
-        w = cap_world(caps=(v,)); r = s.call("POST", "/_test/reset", body=w); eq(r.status, 204, "capacity %d" % v)
-        s.world = w; eq(s.get_courier("c1")["capacity"], v)
+        w = cap_world(caps=(v,)); s.reset(w); eq(s.get_courier("c1")["capacity"], v)
 
 @test("CAPA.2-couriers-list", "Capacity/record: GET /couriers (ops) returns {couriers:[...]} with every courier's record in courier_id order (string order); other callers 403, no token 401")
 def _(s):

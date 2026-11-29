@@ -9,22 +9,11 @@ class Driver:
         self.slow = slow or {}   # courier_id -> extra seconds before each report (a slow courier)
         self.loc = {c["courier_id"]: (c["location"]["x"], c["location"]["y"]) for c in s.world["couriers"]}
         self.onboard = {c["courier_id"]: [] for c in s.world["couriers"]}
-        self.leave = {c["courier_id"]: None for c in s.world["couriers"]}
+        self.leave = s.leave      # maintained by the client for every response seen
         self.pay = {}
         self.info = {}      # order_id -> order object (static fields)
         self.reports = []   # (cid, event, oid, at)
         self.shared = 0     # legs travelled with n >= 2 orders on board
-        s.listeners.append(self._on_response)
-
-    def _on_response(self, at, resp):
-        b = resp.body
-        if not isinstance(b, dict): return
-        for r in b.get("routes", []):
-            cid = r["courier_id"]
-            if r["stops"]:
-                if self.leave[cid] is None: self.leave[cid] = at
-            else:
-                self.leave[cid] = None
 
     def order(self, oid):
         if oid not in self.info: self.info[oid] = self.s.get_order(oid)
