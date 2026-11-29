@@ -43,3 +43,26 @@ Day: `world.make_day(1, stage=3, orders=5000, couriers=200, restaurants=300)` pl
 
 - Restart after `kill -9` with the full-day journal (12,952 lines, 18 MB): **2.0 s** to healthy; summary equal before/after.
 - Slowest request anywhere: 300.5 ms (30 % of the 1 s limit).
+
+## Re-measure at 93a62b7 (POLICY "opt", policy_opt 4ac85a1) — Lead PLAN, evidence
+Same container, day and burst as above (make_day(1, stage=3, 5000/200/300)); value 27,887,710 (start: 25,751,477),
+1,623 refused, 12,995 calls. Two runs under the lock (a timing miss is re-run once with load recorded).
+Raw: `/var/tmp/dx-builder-b/b3s3opt_run1/latency.json` (run 1), `/var/tmp/dx-builder-b/b3s3opt/latency.json` (run 2).
+
+| request | run 1 p99 / max ms (host load 17–21) | run 2 p99 / max ms (host load 9–18) | budget p99 / max (R17) |
+|---|---|---|---|
+| day POST /orders | 54.6 / 143.6 | 29.7 / 96.0 | 250 / 500 |
+| day POST /couriers/{id}/reports | 27.8 / 207.7 | 15.0 / 142.0 | 250 / 500 |
+| day POST /ticks | 26.3 / 53.0 | 16.1 / 26.3 | 250 / 500 |
+| 50 in flight GET /orders (limit 200) | 598.4 / 667.8 | 250.4 / 291.4 | 400 / 500 |
+| 50 in flight GET /orders/{id} | 551.1 / 600.8 | 258.0 / 296.6 | 400 / 500 |
+| 50 in flight GET /couriers/{id} | 555.2 / 789.0 | 256.6 / 285.0 | 400 / 500 |
+| 50 in flight GET /ledger | 561.1 / 807.4 | 248.4 / 287.1 | 400 / 500 |
+| 50 in flight GET /summary | 588.3 / 621.0 | 246.8 / 289.8 | 400 / 500 |
+| 50 in flight POST /orders | 493.9 / 508.8 | 251.1 / 447.5 | 400 / 500 |
+| 50 in flight POST /ticks | 572.6 / 659.8 | 246.2 / 287.5 | 400 / 500 |
+| restart after kill -9 | 5.0 s | 1.8 s | 30 s |
+
+Run 2 is inside R17 everywhere; run 1's miss tracks host load (sequential p50s 2.5–3× run 2's on the same image), and
+its slowest request (807 ms) stays under the 1 s limit. Sequential cost with opt vs start (run 2 vs 39624da): POST
+/orders p50 12.2 vs 7.3 ms, reports 7.6 vs 3.8 ms.
