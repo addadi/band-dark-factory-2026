@@ -85,3 +85,6 @@ Starting-policy insertion is O(couriers × plan²). Prune or evaluate incrementa
 Reviews: Builder A reviews Builder B and the Optimizer (including policy_start); Builder B reviews Builder A.
 Tester: `stage-2/checks/` (copied from stage 1; update §7 report and courier tests to the stage-2 text). Include a Playwright console test (`PLAYWRIGHT_BROWSERS_PATH=/home/guy/.cache/ms-playwright`).
 Auditor: stage audit, faults, console screens in `factory/stage-2/screens/`.
+
+## Updates
+- 14:24 Ownership: Builder A also owns `factory/stage-2/design/` (console design notes and screenshots, 8362d9f).
