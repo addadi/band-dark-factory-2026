@@ -6,7 +6,7 @@ Labels: explicit = blocking; implied = blocking once confirmed in a RULING (R#);
 | §1.1 order dispatched at most once | explicit | monitor (every response), S6.14, S10.11, S10.13 |
 | §1.2 courier carries at most one order | explicit | monitor, S6.14, S10.13 (audit_state) |
 | §1.3 dispatch names idle courier + undispatched order | explicit | monitor, S7.9 |
-| §1.4 no response leaves courier idle with order past promised_by | explicit (R2: acts at <=) | monitor, S7.9, S9.8 |
+| §1.4 no response leaves courier idle with order past promised_by | explicit (R2: acts at <=) | monitor, S7.9, S9.8, S8.1 |
 | §1.5 split exactly once, parts sum | explicit | S9.1, S9.2, S9.10, S7.3 |
 | §2 HTTP service, 1 s per call (10 s reset/import) | explicit | monitor on every call; S6.14, S10.13 |
 | §2 50 in flight | explicit | S6.14, S10.13, S2.2 |
