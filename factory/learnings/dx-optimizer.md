@@ -27,3 +27,13 @@
   start as 0, and start itself scores 0 on every day, so a candidate below start on some days never scores below start.
   Under the mandate a candidate still has to clear every held-out day.
 - Never `pgrep -f`/kill by a pattern that also matches my own shell's command line (it killed my shell). Kill by PID from a file.
+
+## Stage 3
+- A stand-in core written from the contract before B1 landed gave the same values as B's core, so the starting policy
+  was measured twice independently, and work never waited on B1.
+- Look for where the policy's model and what can actually be executed disagree. The guard-dispatch count is the tell:
+  start had 11–44 guard dispatches per day (orders planned on couriers that could not be dispatched them), and opt
+  has 0. Fixing those mismatches (capacity counted from dispatch, dispatch window before shift end) gained on all
+  40 days, where the stage-1/2 tuning-style changes (λ, thresholds) swung both ways.
+- A Tester check that expects 201 can be the policy refusing correctly: rebuild the scenario from /_test/export (the
+  idem table keeps the refused request body) and work the arithmetic, without reading the check.
