@@ -197,6 +197,36 @@ class Stage3(unittest.TestCase):
                     v.order_body(mutated(GOOD_ORDER, ["scheduled_for"], bad), rest)
 
 
+class Stage4(unittest.TestCase):
+    def test_report_events(self):
+        for ev in ("picked_up", "second_picked_up", "delivered", "undo"):
+            v.report_body({"event": ev, "order_id": "o1", "at": 5})
+            for bad in ({"event": ev, "at": 5}, {"event": ev, "order_id": 7, "at": 5},
+                        {"event": ev, "order_id": "o1", "at": 5, "x": 1}):
+                with self.subTest(ev=ev, bad=bad):
+                    with self.assertRaises(Invalid):
+                        v.report_body(bad)
+        v.report_body({"event": "offline", "at": 0})
+        for bad in ({"event": "offline", "order_id": "o1", "at": 5}, {"event": "offline", "order_id": None, "at": 5},
+                    {"event": "offline"}, {"event": "offline", "at": -1}, {"event": "offline", "at": 1.5},
+                    {"event": "online", "at": 5}, {"event": "cancelled", "order_id": "o1", "at": 5},
+                    {"at": 5}, {"event": None, "at": 5}, [], None):
+            with self.subTest(bad=bad):
+                with self.assertRaises(Invalid):
+                    v.report_body(bad)
+
+    def test_second_restaurant(self):
+        rest = {"r1": {"prep_seconds": 600}, "r2": {"prep_seconds": 300}}
+        v.order_body(mutated(GOOD_ORDER, ["second_restaurant_id"], "r2"), rest)
+        for bad in ("r1", "r9", "", None, 2, ["r2"]):
+            with self.subTest(bad=bad):
+                with self.assertRaises(Invalid):
+                    v.order_body(mutated(GOOD_ORDER, ["second_restaurant_id"], bad), rest)
+
+    def test_status_cancelled(self):
+        self.assertEqual(v.status_param({"status": ["cancelled"]}), "cancelled")
+
+
 class HeaderAndQuery(unittest.TestCase):
     def test_idempotency_key(self):
         for bad in (None, "", "x" * 201):

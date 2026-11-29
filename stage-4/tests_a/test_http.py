@@ -225,6 +225,56 @@ class Stage2Reads(Base):
         self.assertEqual(self.s.req("GET", "/summary?as_of=0", token="op")[1]["at"], 0)
 
 
+class Stage4Cancel(Base):
+    """Cancellations: customer only, another customer's order 404 (path step), {"at"} body, §10 key, stale_time."""
+
+    def placed_order(self, at=100, key="sched", token="t1"):
+        # scheduled far ahead: not dispatched now (an order is not dispatched earlier than 1,800 s before ready_at)
+        st, r = self.s.req("POST", "/orders", {"restaurant_id": "r1", "dropoff": {"x": 30, "y": 18}, "price": 8400,
+                                               "at": at, "scheduled_for": at + 20000}, token=token, key=key)
+        self.assertEqual(st, 201, r)
+        self.assertEqual(r["order"]["status"], "placed")
+        return r["order"]["order_id"]
+
+    def test_check_order_and_effect(self):
+        oid = self.placed_order()
+        path = f"/orders/{oid}/cancel"
+        self.assertEqual(self.s.req("POST", path, {"at": 200}, key="c")[0], 401)
+        for tok in ("op", "k1"):
+            r = self.s.req("POST", path, raw=b"{", token=tok, key="c")
+            self.assertEqual((r[0], code(r)), (403, "forbidden"))
+        for tok, p in (("t2", path), ("t1", "/orders/nope/cancel")):  # another customer's / unknown: 404 before body
+            r = self.s.req("POST", p, raw=b"{", token=tok, key="c")
+            self.assertEqual((r[0], code(r)), (404, "not_found"))
+        for bad in ({}, {"at": -1}, {"at": 1.5}, {"at": 200, "x": 1}, []):
+            r = self.s.req("POST", path, bad, token="t1", key="c-bad")
+            self.assertEqual((r[0], code(r)), (422, "validation_failed"), bad)
+        r = self.s.req("POST", path, {"at": 200}, token="t1")  # no Idempotency-Key
+        self.assertEqual((r[0], code(r)), (422, "validation_failed"))
+        r = self.s.req("POST", path, {"at": 50}, token="t1", key="c-stale")
+        self.assertEqual((r[0], code(r)), (409, "stale_time"))
+        first = self.s.req("POST", path, {"at": 200}, token="t1", key="c")
+        self.assertEqual(first[0], 200, first)
+        self.assertEqual(set(first[1]), {"order", "dispatches", "routes"})
+        self.assertEqual((first[1]["order"]["status"], first[1]["order"]["cancelled_at"]), ("cancelled", 200))
+        self.assertEqual(self.s.req("POST", path, {"at": 200}, token="t1", key="c"), first)  # §10 replay
+        r = self.s.req("POST", path, {"at": 300}, token="t1", key="c")
+        self.assertEqual(code(r), "idempotency_key_reuse")
+        r = self.s.req("POST", path, {"at": 300}, token="t1", key="c2")
+        self.assertEqual((r[0], code(r)), (409, "too_late"))
+        self.assertEqual(self.s.req("GET", f"/orders/{oid}", token="t1")[1]["status"], "cancelled")
+        listed = self.s.req("GET", "/orders?status=cancelled", token="op")[1]["orders"]
+        self.assertEqual([o["order_id"] for o in listed], [oid])
+        self.assertEqual(self.s.req("GET", "/summary", token="op")[1]["cancelled"], 1)
+
+    def test_cancel_survives_restart(self):
+        oid = self.placed_order()
+        first = self.s.req("POST", f"/orders/{oid}/cancel", {"at": 200}, token="t1", key="c")
+        self.s.restart()
+        self.assertEqual(self.s.req("POST", f"/orders/{oid}/cancel", {"at": 200}, token="t1", key="c"), first)
+        self.assertEqual(self.s.req("GET", f"/orders/{oid}", token="op")[1]["status"], "cancelled")
+
+
 class Idempotency(Base):
     def test_replay_changes_nothing(self):
         a = self.order(key="k")
@@ -271,7 +321,7 @@ class Transfer(Base):
         self.s.req("POST", "/ticks", {"at": 300}, token="op", key="t")
         st, doc = self.s.req("GET", "/_test/export")
         self.assertEqual(st, 200)
-        self.assertEqual((doc["format"], doc["version"]), ("dispatch-export", 3))
+        self.assertEqual((doc["format"], doc["version"]), ("dispatch-export", 4))
         before = {p: self.s.req("GET", p, token="op") for p in ("/orders", "/ledger", "/summary", "/couriers/c1")}
         self.assertEqual(self.s.req("POST", "/_test/reset", RESET)[0], 204)
         self.assertEqual(self.s.req("POST", "/_test/import", doc)[0], 204)
@@ -291,7 +341,7 @@ class Transfer(Base):
         tampered = copy.deepcopy(doc)
         tampered["state"]["max_at"] = 0
         wrong_ver = copy.deepcopy(doc)
-        wrong_ver["version"] = 4
+        wrong_ver["version"] = 5
         relabelled = copy.deepcopy(doc)
         relabelled["version"] = 1  # a v2 document passed off as a stage-1 one
         extra = copy.deepcopy(doc)

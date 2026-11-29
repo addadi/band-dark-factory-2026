@@ -2,8 +2,9 @@
 import json
 
 GRID = 400
-ORDER_STATUSES = ("placed", "dispatched", "picked_up", "delivered")
-EVENTS = ("picked_up", "delivered")
+ORDER_STATUSES = ("placed", "dispatched", "picked_up", "delivered", "cancelled")
+STOP_EVENTS = ("picked_up", "second_picked_up", "delivered", "undo")  # reports that name an order
+EVENTS = STOP_EVENTS + ("offline",)
 
 
 class Invalid(Exception):
@@ -70,24 +71,35 @@ def at_field(v):
 
 
 def order_body(body, restaurants):
-    obj(body, ("restaurant_id", "dropoff", "price", "at"), optional=("scheduled_for",))
+    obj(body, ("restaurant_id", "dropoff", "price", "at"), optional=("scheduled_for", "second_restaurant_id"))
     rid = body["restaurant_id"]
     if type(rid) is not str or rid not in restaurants:
         raise Invalid("unknown restaurant_id")
     location(body["dropoff"], "dropoff")
     int_range(body["price"], 1000, 100000, "price")
     at_field(body["at"])
-    if "scheduled_for" in body:  # stage 3: at least at + prep_seconds of the restaurant
+    if "second_restaurant_id" in body:  # stage 4: a known restaurant other than restaurant_id
+        r2 = body["second_restaurant_id"]
+        if type(r2) is not str or r2 not in restaurants or r2 == rid:
+            raise Invalid("second_restaurant_id must be a known restaurant other than restaurant_id")
+    if "scheduled_for" in body:  # stage 3: at least at + prep_seconds of the (first) restaurant
         int_range(body["scheduled_for"], body["at"] + restaurants[rid]["prep_seconds"], None, "scheduled_for")
     return body
 
 
 def report_body(body):
-    obj(body, ("event", "order_id", "at"))
-    if body["event"] not in EVENTS or type(body["event"]) is not str:
-        raise Invalid("event must be picked_up or delivered")
-    if type(body["order_id"]) is not str:
-        raise Invalid("order_id must be a string")
+    """Stage 4: picked_up, second_picked_up, delivered and undo name an order; offline has no order_id (422)."""
+    if type(body) is not dict:
+        raise Invalid("body must be an object")
+    ev = body.get("event")
+    if type(ev) is not str or ev not in EVENTS:
+        raise Invalid("event must be one of " + ", ".join(EVENTS))
+    if ev == "offline":
+        obj(body, ("event", "at"))
+    else:
+        obj(body, ("event", "order_id", "at"))
+        if type(body["order_id"]) is not str:
+            raise Invalid("order_id must be a string")
     at_field(body["at"])
     return body
 

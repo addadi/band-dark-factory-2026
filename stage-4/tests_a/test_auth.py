@@ -11,6 +11,7 @@ class FakeState:
 # endpoint -> (args, {role: expected}) ; expected None = allowed, 403 = forbidden
 CELLS = {
     "place_order": ((), {"customer": None, "courier": 403, "ops": 403}),
+    "cancel": (("o000001",), {"customer": None, "courier": 403, "ops": 403}),
     "get_order": (("o000001",), {"customer": None, "courier": 403, "ops": None}),
     "list_orders": ((), {"customer": 403, "courier": 403, "ops": None}),
     "get_courier": (("c1",), {"customer": 403, "courier": None, "ops": None}),
@@ -60,7 +61,8 @@ class Routes(unittest.TestCase):
         cases = [
             ("GET", "/health", "health"), ("GET", "/orders", "list_orders"), ("GET", "/orders/x", "get_order"),
             ("GET", "/couriers/c1", "get_courier"), ("GET", "/couriers", "list_couriers"), ("GET", "/console", "console"),
-            ("POST", "/couriers", None), ("POST", "/console", None), ("GET", "/summary", "summary"), ("GET", "/ledger", "ledger"),
+            ("POST", "/couriers", None), ("POST", "/console", None),
+            ("POST", "/orders/o1/cancel", "cancel"), ("GET", "/orders/o1/cancel", None), ("POST", "/orders//cancel", None), ("GET", "/summary", "summary"), ("GET", "/ledger", "ledger"),
             ("GET", "/_test/export", "export"), ("POST", "/orders", "place_order"),
             ("POST", "/couriers/c1/reports", "report"), ("POST", "/ticks", "tick"),
             ("POST", "/_test/reset", "reset"), ("POST", "/_test/import", "import"),

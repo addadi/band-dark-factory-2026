@@ -62,6 +62,8 @@ def route(method, path):
             return "report", (parts[1],)
         if path == "/ticks":
             return "tick", ()
+        if n == 3 and parts[0] == "orders" and parts[1] and parts[2] == "cancel":
+            return "cancel", (parts[1],)
         if path == "/_test/reset":
             return "reset", ()
         if path == "/_test/import":
@@ -72,6 +74,7 @@ def route(method, path):
 # Who may call what (§5). Value: roles allowed. Ownership is checked per handler (R1).
 ROLES = {
     "place_order": {"customer"},
+    "cancel": {"customer"},
     "get_order": {"customer", "ops"},
     "list_orders": {"ops"},
     "get_courier": {"courier", "ops"},
@@ -81,7 +84,7 @@ ROLES = {
     "summary": {"ops"},
     "ledger": {"ops"},
 }
-MUTATING = {"place_order", "report", "tick"}
+MUTATING = {"place_order", "report", "tick", "cancel"}
 
 
 def authenticate(st, header):
@@ -134,6 +137,10 @@ def handle(name, args, who, query, raw, idem_header, path):
         return 200, c
     if name == "report" and args[0] not in st.couriers:
         raise Fail(404, "not_found", "unknown courier")
+    if name == "cancel":  # stage 4: another customer's (or an unknown) order is 404 to a customer
+        o = st.orders.get(args[0])
+        if o is None or o["customer_id"] != cid:
+            raise Fail(404, "not_found", "unknown order")
 
     try:
         if name == "list_orders":
@@ -157,7 +164,7 @@ def handle(name, args, who, query, raw, idem_header, path):
             validate.order_body(body, st.restaurants)
         elif name == "report":
             validate.report_body(body)
-        else:
+        else:  # tick and cancel bodies are both exactly {"at"}
             validate.tick_body(body)
         key = validate.idempotency_key(idem_header)
     except Invalid as e:
@@ -186,6 +193,8 @@ def handle(name, args, who, query, raw, idem_header, path):
                 status, resp = core.place_order(st, cid, body)
             elif name == "report":
                 status, resp = core.report(st, args[0], body)
+            elif name == "cancel":
+                status, resp = core.cancel(st, cid, args[0], body)
             else:
                 status, resp = core.tick(st, body)
         except core.Refusal as r:

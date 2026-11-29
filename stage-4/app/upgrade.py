@@ -92,3 +92,104 @@ def v2_to_v3(state: dict) -> dict:
     out["couriers"] = couriers
     out["traffic"] = [dict(e) for e in DEFAULT_TRAFFIC]
     return out
+
+
+def _blocks(a, b):
+    return abs(a["x"] - b["x"]) + abs(a["y"] - b["y"])
+
+
+def v3_to_v4(state: dict) -> dict:
+    """Stage 3 -> stage 4 (PLAN.md 'Upgrades'; spec 'Upgrades': no order cancelled or from two restaurants, no
+    courier offline):
+    - orders: cancelled_at, second_restaurant_id, second_ready_at, second_picked_up_at = None;
+    - ledger entries: second_restaurant_id None, second_restaurant 0;
+    - history: per order, from its timestamps: placed, dispatched (courier), picked_up, delivered;
+    - couriers: offline False; last_report = the record of the courier's latest stop report among the orders it
+      carried (R18 for where it was before), so an undo after the upgrade puts back what that report changed."""
+    if type(state) is not dict:
+        raise ValueError("state must be an object")
+    rests = state["restaurants"]
+    orders = {}
+    history = {}
+    for oid, o in state["orders"].items():
+        o = dict(o)
+        for f in ("cancelled_at", "second_restaurant_id", "second_ready_at", "second_picked_up_at"):
+            o[f] = None
+        orders[oid] = o
+        cid = o["courier_id"]
+        h = [[o["placed_at"], "placed", None]]
+        if o["dispatched_at"] is not None:
+            h.append([o["dispatched_at"], "dispatched", cid])
+        if o["picked_up_at"] is not None:
+            h.append([o["picked_up_at"], "picked_up", cid])
+        if o["delivered_at"] is not None:
+            h.append([o["delivered_at"], "delivered", cid])
+        history[oid] = h
+    ledger = []
+    for e in state["ledger"]:
+        e = dict(e)
+        e.setdefault("second_restaurant_id", None)
+        e.setdefault("second_restaurant", 0)
+        ledger.append(e)
+    by_order = {e["order_id"]: e for e in ledger}
+
+    couriers = {}
+    for cid, c in state["couriers"].items():
+        c = dict(c)
+        c["offline"] = False
+        c["last_report"] = _last_report(cid, c, orders, rests, by_order)
+        couriers[cid] = c
+    out = dict(state)
+    out["orders"] = orders
+    out["ledger"] = ledger
+    out["couriers"] = couriers
+    out["history"] = history
+    return out
+
+
+def _stop_loc(o, event, rests):
+    return rests[o["restaurant_id"]]["location"] if event == "picked_up" else o["dropoff"]
+
+
+def _last_report(cid, c, orders, rests, by_order):
+    reports = []  # (at, rank, order_id, event): a delivery after a pickup at the same at
+    for oid, o in orders.items():
+        if o["courier_id"] != cid:
+            continue
+        if o["picked_up_at"] is not None:
+            reports.append((o["picked_up_at"], 0, oid, "picked_up"))
+        if o["delivered_at"] is not None:
+            reports.append((o["delivered_at"], 1, oid, "delivered"))
+    if not reports:
+        return None
+    reports.sort()
+    at, _, oid, event = reports[-1]
+    o = orders[oid]
+    stop = _stop_loc(o, event, rests)
+    if len(reports) > 1:  # R18: where the courier was = the stop of its previous report
+        p_at, _, p_oid, p_event = reports[-2]
+        prev_loc = _stop_loc(orders[p_oid], p_event, rests)
+        prev_at = p_at
+    else:  # no earlier report: the undone stop itself (a leg of 0 blocks)
+        prev_loc, prev_at = stop, None
+    # orders on board when the courier left for this stop: those on board now, minus the one this pickup took on,
+    # plus the one this delivery dropped
+    held = list(c["order_ids"])
+    on_board = [h for h in held if orders[h]["status"] == "picked_up" and not (event == "picked_up" and h == oid)]
+    if event == "delivered":
+        on_board.append(oid)
+    pay = {}
+    if on_board:
+        share = 10 * _blocks(prev_loc, stop) // len(on_board)
+        pay = {h: share for h in on_board}
+    index = None
+    ledger = None
+    if event == "delivered":
+        d = o["dispatched_at"]
+        index = sum(1 for h in held if (orders[h]["dispatched_at"], h) < (d, oid))
+        ledger = dict(by_order[oid]) if oid in by_order else None
+    since = [h for h in held if orders[h]["dispatched_at"] is not None and orders[h]["dispatched_at"] >= at
+             and h != oid]
+    return {"event": event, "order_id": oid, "at": at,
+            "prev_location": {"x": prev_loc["x"], "y": prev_loc["y"]}, "prev_last_report_at": prev_at,
+            "pay": pay, "index": index, "ledger": ledger, "dispatched_since": since}
