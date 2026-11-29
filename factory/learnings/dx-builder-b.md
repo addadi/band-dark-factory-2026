@@ -10,3 +10,4 @@
 - 2026-11-29 S1: `world.make_day(seed, stage, orders=, couriers=, restaurants=)` returns `{seed, reset, orders, length}`;
   per-request timing without reading the simulator: wrap `httpx.Client.send`.
 - `band brief --as …` is refused for this seat; rely on git log + pushed messages.
+- 2026-11-29 S1: every slice READY goes to the Tester directly with the Lead copied (Lead NOTE); a product change after a PASS needs a fresh READY to both.
