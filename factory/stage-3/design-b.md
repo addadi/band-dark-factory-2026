@@ -64,5 +64,7 @@ Raw: `/var/tmp/dx-builder-b/b3s3opt_run1/latency.json` (run 1), `/var/tmp/dx-bui
 | restart after kill -9 | 5.0 s | 1.8 s | 30 s |
 
 Run 2 is inside R17 everywhere; run 1's miss tracks host load (sequential p50s 2.5–3× run 2's on the same image), and
-its slowest request (807 ms) stays under the 1 s limit. Sequential cost with opt vs start (run 2 vs 39624da): POST
-/orders p50 12.2 vs 7.3 ms, reports 7.6 vs 3.8 ms.
+its slowest request (807 ms) stays under the 1 s limit. Container p50s differ from the 39624da run (POST /orders 12.2
+vs 7.3 ms) but that compares runs under different host load: the Optimizer's in-process timing on the same day
+(/var/tmp/dx-optimizer/lab3/pertime.py) gives opt vs start POST /orders p50 7.41 vs 7.46 ms, reports 1.61 vs 1.66 ms —
+the selector does not change per-request cost.
