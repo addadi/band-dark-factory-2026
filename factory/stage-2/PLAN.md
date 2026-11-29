@@ -51,7 +51,7 @@ def plan(st, at: int, reporter: str | None) -> tuple[list[tuple[str,str]], dict[
   - every courier gets capacity 1;
   - `order_ids` is the held order;
   - the route is `[pickup, dropoff]` for a dispatched order and `[dropoff]` for a picked-up one;
-  - pay is 10×blocks restaurant→dropoff for picked-up orders and 0 for dispatched ones;
+  - pay is 0 for every held order (R12: the delivered report adds the restaurant→dropoff leg itself, because the courier stands at the restaurant after its pickup);
   - policy queues are mapped to the stage-2 plan shape, or dropped if the policy rebuilds them;
   - stored §10 responses are kept byte for byte.
 - `GET /console` serves `app/console.html` (text/html, inline JS/CSS, nothing from another host). Client side, it calls `/summary`, `/couriers` and `/orders?status=&limit=50` with the token. On 401/403 it shows `console-error` and clears the day.
