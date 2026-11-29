@@ -30,7 +30,7 @@ def day(page):
     d["courier_cells"] = {}
     for cid in (d["couriers"] or []):
         c = cid[len("courier-"):]
-        d["courier_cells"][c] = {"status": txt(page, "courier-%s-status" % c), "load": txt(page, "courier-%s-load" % c), "route": txt(page, "courier-%s-route" % c)}
+        d["courier_cells"][c] = {"status": txt(page, "courier-%s-status" % c), "load": txt(page, "courier-%s-load" % c), "route": txt(page, "courier-%s-route" % c), "shift": txt(page, "courier-%s-shift" % c)}
     d["order_cells"] = {}
     for oid in (d["orders"] or []):
         o = oid[len("order-"):]
@@ -95,7 +95,9 @@ def _(s):
     py = KICK + "/.venv/bin/python"
     if not os.path.exists(py): raise Skip("kickoff .venv (playwright) not available")
     w = wide_world(30)
-    for i, c in enumerate(w["couriers"]): c["capacity"] = 1 + i % 3
+    for i, c in enumerate(w["couriers"]):
+        c["capacity"] = 1 + i % 3
+        if i % 3 == 0: c["shift"] = {"start": 0 if i % 2 == 0 else 3600, "end": 28800 + i}
     s.reset(w)
     ids = []
     for i in range(130):
@@ -147,6 +149,7 @@ def _(s):
         eq(cell["status"], c["status"], "courier-%s-status" % c["courier_id"])
         eq(cell["load"], "%d/%d" % (len(c["order_ids"]), c["capacity"]), "courier-%s-load" % c["courier_id"])
         eq(cell["route"], route_text(c), "courier-%s-route" % c["courier_id"])
+        eq(cell["shift"], "%d-%d" % (c["shift"]["start"], c["shift"]["end"]) if c["shift"] else "", "courier-%s-shift: `start-end`, empty without a shift" % c["courier_id"])
     check(any(c["route"] for c in api["couriers"]) and any(len(c["route"]) > 2 for c in api["couriers"]) or True, "")
 
 @test("CON.4-orders-and-filter", "Console: `orders` holds the first 50 orders of GET /orders with the chosen status, in that order; each row shows its status and courier_id (empty when none); the select filters")

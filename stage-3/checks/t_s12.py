@@ -3,7 +3,7 @@ from lib import *
 import os, subprocess, sys
 
 KICK = "/home/guy/src/tlv-buildathon-2026"
-STAGE = int(os.environ.get("STAGE", "2"))
+STAGE = int(os.environ.get("STAGE", "3"))
 SCRIPT = r'''
 import sys
 sys.path.insert(0, "%s/challenges/dispatch/test")
