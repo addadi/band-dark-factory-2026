@@ -1,0 +1,164 @@
+[
+ {
+  "id": "g01",
+  "rank": 1,
+  "clause": "\u00a7Capacity",
+  "file": "app/core.py",
+  "pattern": "if len\\(c\\[\"order_ids\"\\]\\) >= c\\[\"capacity\"\\]:\\n            continue",
+  "repl": "pass",
+  "why": "dispatch ignores capacity (courier holds more than capacity)"
+ },
+ {
+  "id": "g02",
+  "rank": 2,
+  "clause": "\u00a7Routes",
+  "file": "app/core.py",
+  "pattern": "first = before\\[0\\] if \\(before and cid != reporter\\) else None",
+  "repl": "first = None",
+  "why": "route may change the next stop of a courier on its way"
+ },
+ {
+  "id": "g03",
+  "rank": 3,
+  "clause": "\u00a7Reports",
+  "file": "app/core.py",
+  "pattern": "if oid not in c\\[\"order_ids\"\\]:",
+  "repl": "if False:",
+  "why": "wrong_order never raised (unknown order -> wrong_state)"
+ },
+ {
+  "id": "g04",
+  "rank": 4,
+  "clause": "\u00a7Reports",
+  "file": "app/core.py",
+  "pattern": "if r0 is None or r0\\[\"order_id\"\\] != oid or r0\\[\"action\"\\] != action:",
+  "repl": "if r0 is None:",
+  "why": "any held stop reportable (first-stop rule dropped)"
+ },
+ {
+  "id": "g05",
+  "rank": 5,
+  "clause": "\u00a7Shared travel",
+  "file": "app/core.py",
+  "pattern": "// len\\(on_board\\)",
+  "repl": "// max(1, len(c[\"order_ids\"]))",
+  "why": "pay share divided by held orders, not orders on board"
+ },
+ {
+  "id": "g06",
+  "rank": 6,
+  "clause": "\u00a7Reading the past",
+  "file": "app/core.py",
+  "pattern": "if d\\[f\\] is not None and d\\[f\\] > t:",
+  "repl": "if d[f] is not None and d[f] >= t:",
+  "why": "as_of hides an event at exactly as_of"
+ },
+ {
+  "id": "g07",
+  "rank": 7,
+  "clause": "\u00a7Reading the past",
+  "file": "app/core.py",
+  "pattern": "if o\\[\"placed_at\"\\] > t:\\n        return None",
+  "repl": "if o[\"placed_at\"] >= t:\n        return None",
+  "why": "order placed at exactly as_of is 404"
+ },
+ {
+  "id": "g08",
+  "rank": 8,
+  "clause": "\u00a7Reading the past",
+  "file": "app/core.py",
+  "pattern": "if t > pb \\+ 1800:",
+  "repl": "if t >= pb + 1800:",
+  "why": "as_of value: undelivered penalty one second early"
+ },
+ {
+  "id": "g09",
+  "rank": 9,
+  "clause": "\u00a7Routes",
+  "file": "app/core.py",
+  "pattern": "if _rkey\\(r\\) != st\\._before\\[cid\\]:",
+  "repl": "if _rkey(r) != st._before[cid] and cid != reporter:",
+  "why": "routes omits the reporter's own changed route"
+ },
+ {
+  "id": "g10",
+  "rank": 10,
+  "clause": "\u00a7Capacity",
+  "file": "app/core.py",
+  "pattern": "c\\[\"order_ids\"\\]\\.append\\(oid\\)",
+  "repl": "c[\"order_ids\"].insert(0, oid)",
+  "why": "order_ids not in dispatch order"
+ },
+ {
+  "id": "g11",
+  "rank": 11,
+  "clause": "\u00a7Capacity",
+  "file": "app/core.py",
+  "pattern": "if type\\(cap\\) is not int or not 1 <= cap <= 4:",
+  "repl": "if not isinstance(cap, (int, float)) or not 1 <= cap <= 4:",
+  "why": "reset accepts float capacity"
+ },
+ {
+  "id": "g12",
+  "rank": 12,
+  "clause": "\u00a7Reading the past",
+  "file": "app/core.py",
+  "pattern": "if t > o\\[\"promised_by\"\\] \\+ 1800:\\n                value -= o\\[\"price\"\\] // 2",
+  "repl": "if t > o[\"promised_by\"] + 1800 and False:\n                value -= o[\"price\"] // 2",
+  "why": "live summary never applies the undelivered penalty"
+ },
+ {
+  "id": "g13",
+  "rank": 13,
+  "clause": "\u00a7Shared travel",
+  "file": "app/core.py",
+  "pattern": "st\\.pay\\[oid\\] = 0",
+  "repl": "st.pay[oid] = 10",
+  "why": "dispatch seeds pay 10 (pay wrongly includes pre-pickup)"
+ },
+ {
+  "id": "g14",
+  "rank": 14,
+  "clause": "\u00a7Capacity/\u00a71.4",
+  "file": "app/core.py",
+  "pattern": "\\[\"promised_by\"\\] <= at",
+  "repl": "[\"promised_by\"] < at",
+  "why": "guard acts at promised_by < at (stage-1 f01)"
+ },
+ {
+  "id": "g15",
+  "rank": 15,
+  "clause": "\u00a7Shared travel",
+  "file": "app/core.py",
+  "pattern": "zz_dummy|\"pay\": dict\\(self\\.pay\\),",
+  "repl": "\"pay\": {},",
+  "why": "export loses pay (wrong money after import)"
+ },
+ {
+  "id": "g16",
+  "rank": 16,
+  "clause": "\u00a7Upgrades",
+  "file": "app/store.py",
+  "pattern": "doc\\[\"checksum\"\\] != _checksum\\(doc\\[\"state\"\\], doc\\[\"idem\"\\], doc\\[\"version\"\\]\\)",
+  "repl": "False",
+  "why": "import skips checksum (v1 and v2)"
+ },
+ {
+  "id": "g17",
+  "rank": 17,
+  "clause": "\u00a7Reports",
+  "file": "app/core.py",
+  "pattern": "if event == \"picked_up\" and at < o\\[\"ready_at\"\\]:",
+  "repl": "if event == \"picked_up\" and at <= o[\"ready_at\"]:",
+  "why": "picked_up refused at at == ready_at"
+ },
+ {
+  "id": "g18",
+  "rank": 18,
+  "clause": "\u00a7Routes",
+  "file": "app/core.py",
+  "pattern": "def list_couriers\\(st\\):\\n    return \\{\"couriers\": \\[_copy_courier\\(st\\.couriers\\[cid\\]\\) for cid in sorted\\(st\\.couriers\\)\\]\\}",
+  "repl": "def list_couriers(st):\n    return {\"couriers\": [_copy_courier(st.couriers[cid]) for cid in st.couriers]}",
+  "why": "GET /couriers in insertion order, not courier_id order"
+ }
+]

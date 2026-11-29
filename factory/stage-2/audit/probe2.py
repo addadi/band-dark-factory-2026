@@ -88,15 +88,13 @@ def drive():
         s, j = order(at + i * 5, rid, dr, price)
         if s == 201:
             o = j["order"]; orders[o["order_id"]] = dict(o, true_delivered=None, delivered_at=None, picked_up_at=None, dispatched_at=None, courier_id=None)
-            absorb(j, at + i * 5); log_resp.append((at + i * 5, j))
+            absorb(j, at + i * 5); check_routes_resp(j)
         elif s != 409:
             check("order %d answered 201/409" % i, False, (s, j))
     if len(orders) < 2:
         skip("drive", "policy accepted %d orders" % len(orders)); return
     now = at + 30
     # route validity of every response so far
-    for t, resp in log_resp:
-        check_routes_resp(resp)
     # app loop: repeatedly take the courier with the earliest next stop event
     arrive = {}   # courier -> (stop_time)
     state = {}

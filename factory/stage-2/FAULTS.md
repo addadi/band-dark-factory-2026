@@ -1,0 +1,32 @@
+# Stage 2 planted faults (light run)
+
+Judged: app 8362d9f (A1–A3, B1–B2 d8103ca, O1 d10eeb2 policy files) with the Tester's committed suite at 5fc7e81cfefa679512abe3966f464613364e040f (sections S2–S11, CAPA, UPG, PST, PAY, CAP, REP, GRD; CON and S12 excluded for speed) via audit/faultrun.sh; copies in /var/tmp/dx-auditor/faults/.
+
+| id | rank | clause | fault | result | first failing test |
+|---|---|---|---|---|---|
+| g01 | 1 | §Capacity | dispatch ignores capacity (courier holds more than capacity) | detected | FAIL S11.1-export-import-roundtrip [explicit] |
+| g02 | 2 | §Routes | route may change the next stop of a courier on its way | SURVIVED |  |
+| g03 | 3 | §Reports | wrong_order never raised (unknown order -> wrong_state) | detected | FAIL REP.1-wrong-order [explicit] |
+| g04 | 4 | §Reports | any held stop reportable (first-stop rule dropped) | detected | FAIL REP.2-first-stop-rule [explicit] |
+| g05 | 5 | §Shared travel | pay share divided by held orders, not orders on board | detected | FAIL PAY.2-shared-travel-two-restaurants [explicit] |
+| g06 | 6 | §Reading the past | as_of hides an event at exactly as_of | detected | FAIL PST.1-order-as-of [explicit] |
+| g07 | 7 | §Reading the past | order placed at exactly as_of is 404 | detected | FAIL PST.1-order-as-of [explicit] |
+| g08 | 8 | §Reading the past | as_of value: undelivered penalty one second early | detected | FAIL PST.2-summary-as-of [explicit] |
+| g09 | 9 | §Routes | routes omits the reporter's own changed route | detected | FAIL S6.12-list-status [explicit] |
+| g10 | 10 | §Capacity | order_ids not in dispatch order | detected | FAIL CAP.2-hold-up-to-capacity [explicit] |
+| g11 | 11 | §Capacity | reset accepts float capacity | SURVIVED |  |
+| g12 | 12 | §Reading the past | live summary never applies the undelivered penalty | detected | FAIL PST.2-summary-as-of [explicit] |
+| g13 | 13 | §Shared travel | dispatch seeds pay 10 (pay wrongly includes pre-pickup) | detected | FAIL PAY.1-shared-travel-one-restaurant [explicit] |
+| g14 | 14 | §Capacity/§1.4 | guard acts at promised_by < at (stage-1 f01) | detected | FAIL GRD.1-guard-capacity-idle [implied] |
+| g15 | 15 | §Shared travel | export loses pay (wrong money after import) | SURVIVED |  |
+| g16 | 16 | §Upgrades | import skips checksum (v1 and v2) | detected | FAIL S11.5-import-invalid-422 [explicit] |
+| g17 | 17 | §Reports | picked_up refused at at == ready_at | detected | FAIL S6.12-list-status [explicit] |
+| g18 | 18 | §Routes | GET /couriers in insertion order, not courier_id order | SURVIVED |  |
+
+Catch rate 14/18 (the survivors below).
+
+## Survivors
+- g15 (§Shared travel, §11): the export document drops `pay`; after an import mid-trip the ledger's `courier` part loses the pay accumulated before the export. Behaviour the suite must cover: a courier with ≥2 orders on board, one leg done, export → reset → import → deliver: ledger `courier` equals `min(600 + pay)` with the pre-export share included.
+- g18 (§Routes): `GET /couriers` is in `courier_id` order. The suite's reset lists couriers already sorted. Behaviour: reset with couriers listed out of order (`c10`, `c2`, `c1`) → `GET /couriers` returns `c1`, `c10`, `c2` (string order); the console rows likewise.
+- g02 (guard step 2, "on its way keeps its next stop"): equivalent for `policy_start` (it only appends); recheck when `policy_opt` ships.
+- g11 (core float capacity): equivalent — `validate.py` rejects it first (probe2: reset capacity 2.0 → 422).
