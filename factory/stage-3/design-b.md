@@ -19,3 +19,27 @@ Courier keeps hidden `last_report_at`, `depart_at`, `depart_from` (in to_doc/del
 was empty before the request and is non-empty after → (T, location); route emptied → None. Otherwise kept (R15).
 Order stores `scheduled_for`; `eta` is added on every read/response from a per-request cache of courier routes.
 `st.traffic` in to_doc; journal unchanged otherwise.
+
+## Limits measured (B3) — owner Builder B
+Image: RUN.md Dockerfile from a worktree of `39624da` (POLICY "start", O1 ce07e1f; product unchanged through fe483c3 —
+later commits touch RUN.md/tests only), `docker run --cpus 2 --memory 3g`, under the machine lock, load average 8–9.
+Day: `world.make_day(1, stage=3, orders=5000, couriers=200, restaurants=300)` played by `world.World(..., stage=3)`:
+12,802 calls, 1,720 refused, value 25,751,477; then 50 threads × 40 mixed requests after the full day; then
+`docker kill -s KILL` + `docker start`. Raw: `/var/tmp/dx-builder-b/b3s3/latency.json`; scripts `b3s2_measure.py`
+(STAGE=3), `b3s3_container.sh` in `/var/tmp/dx-builder-b/tools/`.
+
+| phase | request | n | p50 ms | p99 ms | max ms | budget p99 / max (R17) |
+|---|---|---|---|---|---|---|
+| day | POST /orders | 5000 | 7.3 | 29.9 | 166.3 | 250 / 500 |
+| day | POST /couriers/{id}/reports | 6560 | 3.8 | 18.7 | 127.3 | 250 / 500 |
+| day | POST /ticks | 891 | 3.4 | 17.0 | 62.3 | 250 / 500 |
+| 50 in flight | GET /orders (limit 200, filtered, with eta) | 501 | 130.2 | 251.5 | 289.8 | 400 / 500 |
+| 50 in flight | GET /orders/{id} | 250 | 125.2 | 220.7 | 289.2 | 400 / 500 |
+| 50 in flight | GET /couriers/{id} | 250 | 125.5 | 223.1 | 272.7 | 400 / 500 |
+| 50 in flight | GET /ledger (limit 200) | 250 | 127.5 | 223.1 | 258.1 | 400 / 500 |
+| 50 in flight | GET /summary | 251 | 124.8 | 242.2 | 278.6 | 400 / 500 |
+| 50 in flight | POST /orders | 250 | 129.3 | 255.9 | 300.5 | 400 / 500 |
+| 50 in flight | POST /ticks | 250 | 132.4 | 257.9 | 275.2 | 400 / 500 |
+
+- Restart after `kill -9` with the full-day journal (12,952 lines, 18 MB): **2.0 s** to healthy; summary equal before/after.
+- Slowest request anywhere: 300.5 ms (30 % of the 1 s limit).
