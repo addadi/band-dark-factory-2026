@@ -12,9 +12,8 @@ def post(s, b, cust="u1", key=None, **kw):
 # ---------------- §6 accepted order
 @test("S6.1-order-fields", "§6 Accepted: 201 with the order (exact fields) and dispatches; ready_at = placed_at + prep_seconds; promised_by = ready_at + travel(restaurant, dropoff) + 900")
 def _(s):
-    s.reset()
-    for rid, rloc, prep, drop, at in [("r1", (10, 12), 600, (30, 18), 3605), ("r2", (200, 100), 300, (150, 120), 0), ("r3", (0, 0), 120, (399, 399), 77)]:
-        s.reset()
+    for rid, rloc, prep, drop, at in [("r1", (10, 12), 600, (30, 18), 3605), ("r1", (200, 100), 300, (150, 120), 0), ("r1", (0, 0), 120, (399, 399), 77)]:
+        s.reset(solo_world(cloc=rloc, rloc=rloc, prep=prep))
         r = post(s, body(restaurant_id=rid, dropoff={"x": drop[0], "y": drop[1]}, at=at, price=50000), cust="u2")
         eq(r.status, 201, "accepted %r" % r)
         o = r.body["order"]

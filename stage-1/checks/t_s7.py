@@ -22,9 +22,8 @@ def _(s):
 
 @test("S7.2-picked-up-effect", "§7 picked_up (to_pickup for this order, at ≥ ready_at): order picked_up with picked_up_at = at; courier to_dropoff located at the restaurant; returns 200 {courier, dispatches}")
 def _(s):
-    s.reset()
-    o, now = start(s, False, rid="r2", drop={"x": 150, "y": 120}, price=20000, at=0) if False else (None, 0)
-    o, ds = s.place("u1", "r2", {"x": 150, "y": 120}, 40000, 0)
+    s.reset(solo_world(cloc=(190, 95), rloc=(200, 100), prep=300))
+    o, ds = s.place("u1", "r1", {"x": 150, "y": 120}, 40000, 0)
     cur = s.get_order(o["order_id"])
     if cur["status"] == "placed": cur, now = s.dispatch_order(o["order_id"], 0)
     cid = cur["courier_id"]
@@ -38,8 +37,8 @@ def _(s):
 
 @test("S7.3-delivered-effect", "§7 delivered (to_dropoff for this order): order delivered with delivered_at = at; courier idle located at the drop-off, delivered_count +1; ledger entry")
 def _(s):
-    s.reset()
-    o, ds = s.place("u1", "r2", {"x": 150, "y": 120}, 40000, 0)
+    s.reset(solo_world(cloc=(190, 95), rloc=(200, 100), prep=300))
+    o, ds = s.place("u1", "r1", {"x": 150, "y": 120}, 40000, 0)
     cur = s.get_order(o["order_id"])
     if cur["status"] == "placed": cur, now = s.dispatch_order(o["order_id"], 0)
     cid = cur["courier_id"]

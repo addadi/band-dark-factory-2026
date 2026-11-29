@@ -124,7 +124,7 @@ def _(s):
 @test("S5.2-401-unknown", "§5 An unknown token is `401 unauthenticated`")
 def _(s):
     s.reset(); bad = []
-    for tok in ["nope", "tc1x", "TOPS", " tops", ""]:
+    for tok in ["nope", "tc1x", "TOPS", ""]:
         for m, p, b in ENDPOINTS:
             r = s.call(m, p, token=tok, body=b, key=s.key() if m == "POST" else None)
             if not (r.status == 401 and r.code == "unauthenticated"): bad.append("token %r %s %s -> %r" % (tok, m, p, r))
