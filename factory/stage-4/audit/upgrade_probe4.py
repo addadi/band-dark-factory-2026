@@ -4,7 +4,8 @@ usage: upgrade_probe4.py <stage-4 dir>   Starts services on :19540..19545; stops
 import copy, json, os, subprocess, sys, tempfile, time, shutil
 sys.path.insert(0, os.path.dirname(__file__))
 from s2lib import *
-S3 = sys.argv[1]  # the stage-4 folder; REPO = "/var/tmp/band-v7/result"
+S3 = sys.argv[1]  # the stage-4 folder
+REPO = "/var/tmp/band-v7/result"
 BUILDS = [("stage-1", "5c2b1d3265c9b1f81c399a2fab3b468592eedf9d", 19540, 19541), ("stage-2", "2248b80d0eb034905a221b2fc3222028d76cdd5a", 19542, 19543), ("stage-3", "903e78a0ed22bed570e0f28dc3e987add1abca9d", 19544, 19545)]
 R = []
 def check(name, cond, detail=""):

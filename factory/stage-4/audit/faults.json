@@ -1,0 +1,262 @@
+[
+ {
+  "id": "m01",
+  "rank": 1,
+  "clause": "\u00a7Cancellations",
+  "file": "app/core.py",
+  "pattern": "    if o\\[\"status\"\\] != \"placed\":\\n        raise Refusal\\(409, \"too_late\"",
+  "repl": "    if False:\n        raise Refusal(409, \"too_late\"",
+  "why": "cancel allowed in any status",
+  "count": 1
+ },
+ {
+  "id": "m02",
+  "rank": 2,
+  "clause": "\u00a7Cancellations",
+  "file": "app/core.py",
+  "pattern": "o\\[\"cancelled_at\"\\] = at\\n    st\\._index_order\\(order_id, \"placed\"\\)",
+  "repl": "o[\"cancelled_at\"] = None\n    st._index_order(order_id, \"placed\")",
+  "why": "cancelled_at not recorded",
+  "count": 1
+ },
+ {
+  "id": "m03",
+  "rank": 3,
+  "clause": "\u00a7Two-restaurant money",
+  "file": "app/core.py",
+  "pattern": "second = restaurants // 2 if two else 0",
+  "repl": "second = (restaurants + 1) // 2 if two else 0",
+  "why": "second restaurant rounds up",
+  "count": 1
+ },
+ {
+  "id": "m04",
+  "rank": 4,
+  "clause": "\u00a7Two-restaurant promise",
+  "file": "app/core.py",
+  "pattern": "ready = max\\(ready_at, second_ready\\)",
+  "repl": "ready = ready_at",
+  "why": "promise ready ignores the second restaurant's ready time",
+  "count": 1
+ },
+ {
+  "id": "m05",
+  "rank": 5,
+  "clause": "\u00a7Two-restaurant promise",
+  "file": "app/core.py",
+  "pattern": "travel\\(r2\\[\"location\"\\], dropoff, ready, st\\.traffic\\) \\+ 900\\)",
+  "repl": "900)",
+  "why": "promise omits the second leg",
+  "count": 1
+ },
+ {
+  "id": "m06",
+  "rank": 6,
+  "clause": "\u00a7Two-restaurant reports",
+  "file": "app/core.py",
+  "pattern": "if ev == \"second_picked_up\" and at < o\\[\"second_ready_at\"\\]:",
+  "repl": "if ev == \"second_picked_up\" and at <= o[\"second_ready_at\"]:",
+  "why": "second pickup refused at second_ready_at",
+  "count": 1
+ },
+ {
+  "id": "m07",
+  "rank": 7,
+  "clause": "\u00a7Offline",
+  "file": "app/core.py",
+  "pattern": "returned = \\[oid for oid in list\\(c\\[\"order_ids\"\\]\\) if not _picked_any\\(st\\.orders\\[oid\\]\\)\\]",
+  "repl": "returned = list(c[\"order_ids\"])",
+  "why": "offline returns orders with a pickup made",
+  "count": 1
+ },
+ {
+  "id": "m08",
+  "rank": 8,
+  "clause": "\u00a7Offline",
+  "file": "app/core.py",
+  "pattern": "    c\\[\"offline\"\\] = True\\n    returned",
+  "repl": "    c[\"offline\"] = False\n    returned",
+  "why": "offline flag not set",
+  "count": 1
+ },
+ {
+  "id": "m09",
+  "rank": 9,
+  "clause": "\u00a7Offline",
+  "file": "app/core.py",
+  "pattern": "return not c\\.get\\(\"offline\"\\) and on_shift\\(c, req_at\\)",
+  "repl": "return on_shift(c, req_at)",
+  "why": "dispatch may name an offline courier",
+  "count": 1
+ },
+ {
+  "id": "m10",
+  "rank": 10,
+  "clause": "\u00a7Offline",
+  "file": "app/core.py",
+  "pattern": "if ev in \\(\"offline\", \"undo\"\\):\\n        return at < st\\.max_at",
+  "repl": "if ev in (\"offline\", \"undo\"):\n        return False",
+  "why": "offline/undo may be late",
+  "count": 1
+ },
+ {
+  "id": "m11",
+  "rank": 11,
+  "clause": "\u00a7Undo",
+  "file": "app/core.py",
+  "pattern": "    if not _is_stop_report\\(lr\\):\\n        raise Refusal\\(409, \"wrong_state\"",
+  "repl": "    if False:\n        raise Refusal(409, \"wrong_state\"",
+  "why": "undo refusal wrong_state dropped",
+  "count": 1
+ },
+ {
+  "id": "m12",
+  "rank": 12,
+  "clause": "\u00a7Undo",
+  "file": "app/core.py",
+  "pattern": "st\\.pay\\[h\\] -= share",
+  "repl": "st.pay[h] -= 0",
+  "why": "undo leaves the pay in place",
+  "count": 1
+ },
+ {
+  "id": "m13",
+  "rank": 13,
+  "clause": "\u00a7Undo",
+  "file": "app/core.py",
+  "pattern": "c\\[\"location\"\\] = _loc\\(lr\\[\"prev_location\"\\]\\)",
+  "repl": "c[\"location\"] = c[\"location\"]",
+  "why": "undo does not restore the location",
+  "count": 1
+ },
+ {
+  "id": "m14",
+  "rank": 14,
+  "clause": "\u00a7Undo",
+  "file": "app/core.py",
+  "pattern": "        st\\._remove_ledger\\(oid\\)",
+  "repl": "        pass",
+  "why": "undo of a delivery keeps the ledger entry",
+  "count": 1
+ },
+ {
+  "id": "m15",
+  "rank": 15,
+  "clause": "\u00a7Undo",
+  "file": "app/core.py",
+  "pattern": "c\\[\"delivered_count\"\\] -= 1",
+  "repl": "c[\"delivered_count\"] -= 0",
+  "why": "undo of a delivery keeps delivered_count",
+  "count": 1
+ },
+ {
+  "id": "m16",
+  "rank": 16,
+  "clause": "\u00a7Undo",
+  "file": "app/core.py",
+  "pattern": "returned = \\[h for h in lr\\[\"dispatched_since\"\\]",
+  "repl": "returned = [h for h in []",
+  "why": "undo does not return orders dispatched since",
+  "count": 1
+ },
+ {
+  "id": "m17",
+  "rank": 17,
+  "clause": "\u00a7Undo/as_of",
+  "file": "app/core.py",
+  "pattern": "            del hist\\[i\\]",
+  "repl": "            pass",
+  "why": "undone stop stays in the history (as_of)",
+  "count": 1
+ },
+ {
+  "id": "m18",
+  "rank": 18,
+  "clause": "\u00a7Undo/eta",
+  "file": "app/core.py",
+  "pattern": "c\\[\"depart_at\"\\], c\\[\"depart_from\"\\] = st\\.max_at, _loc\\(c\\[\"location\"\\]\\)\\n    return 200",
+  "repl": "c[\"depart_at\"] = c[\"depart_at\"]\n    return 200",
+  "why": "undo does not reset the departure",
+  "count": 1
+ },
+ {
+  "id": "m19",
+  "rank": 19,
+  "clause": "\u00a7Late reports",
+  "file": "app/core.py",
+  "pattern": "if ev in \\(\"picked_up\", \"second_picked_up\"\\):\\n        o = st\\.orders\\.get",
+  "repl": "if ev in (\"picked_up\",):\n        o = st.orders.get",
+  "why": "second pickup not bounded by dispatched_at",
+  "count": 1
+ },
+ {
+  "id": "m20",
+  "rank": 20,
+  "clause": "\u00a7as_of",
+  "file": "app/history.py",
+  "pattern": "            f\\[\"dispatched_at\"\\], f\\[\"courier_id\"\\] = None, None\\n",
+  "repl": "            pass\n",
+  "why": "replay ignores `returned`",
+  "count": 1
+ },
+ {
+  "id": "m21",
+  "rank": 21,
+  "clause": "\u00a7as_of",
+  "file": "app/history.py",
+  "pattern": "        elif kind == \"cancelled\":\\n            f\\[\"cancelled_at\"\\] = at",
+  "repl": "        elif kind == \"cancelled\":\n            pass",
+  "why": "replay ignores cancellations",
+  "count": 1
+ },
+ {
+  "id": "m22",
+  "rank": 22,
+  "clause": "\u00a7as_of",
+  "file": "app/history.py",
+  "pattern": "elif f\\[\"picked_up_at\"\\] is not None and \\(not two or f\\[\"second_picked_up_at\"\\] is not None\\):",
+  "repl": "elif f[\"picked_up_at\"] is not None:",
+  "why": "replay: picked_up before both pickups",
+  "count": 1
+ },
+ {
+  "id": "m23",
+  "rank": 23,
+  "clause": "\u00a7Upgrades R18",
+  "file": "app/upgrade.py",
+  "pattern": "prev_loc, prev_at = stop, None",
+  "repl": "prev_loc, prev_at = {\"x\": 0, \"y\": 0}, None",
+  "why": "upgrade: no earlier report -> wrong previous location",
+  "count": 1
+ },
+ {
+  "id": "m24",
+  "rank": 24,
+  "clause": "\u00a7Upgrades",
+  "file": "app/upgrade.py",
+  "pattern": "orders\\[h\\]\\[\"dispatched_at\"\\] >= at\\n",
+  "repl": "orders[h][\"dispatched_at\"] > at\n",
+  "why": "upgrade: dispatched_since boundary",
+  "count": 1
+ },
+ {
+  "id": "m25",
+  "rank": 25,
+  "clause": "\u00a7Upgrades",
+  "file": "app/upgrade.py",
+  "pattern": "share = 10 \\* _blocks\\(prev_loc, stop\\) // len\\(on_board\\)",
+  "repl": "share = 0",
+  "why": "upgrade: pay delta not derived",
+  "count": 1
+ },
+ {
+  "id": "m26",
+  "rank": 26,
+  "clause": "\u00a7Two-restaurant status",
+  "file": "app/core.py",
+  "pattern": "if not _picked_any\\(st\\.orders\\[oid\\]\\)\\]",
+  "repl": "if st.orders[oid][\"delivered_at\"] is None]",
+  "why": "(equiv) offline returns by delivered state",
+  "count": 1
+ }
+]
