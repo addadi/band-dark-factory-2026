@@ -12,3 +12,4 @@
 - S2: build the console structure (exact children, exact text) and its Playwright test against the API first; styling after. One revision pass found stretched badges and wrapped meta only visible in screenshots.
 - S2: a copied stage folder carries the previous RUN.md; when a stage opens, rewrite RUN.md first and run its command as written (Auditor blocker at adf85fb).
 - S3: in band send, wrap the message in single quotes: zsh expanded backticks and $ in double quotes and sent a garbled note once.
+- S4: hand a peer the exact field names and shapes an upgrade writes before they build to_doc (sent at the start of A1); it removed every key mismatch across three upgrade paths.
