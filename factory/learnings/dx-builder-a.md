@@ -7,3 +7,4 @@
 - zsh does not word-split `$VAR` commands: use a shell function for the seat's `git -c ...` prefix.
 - Test fixtures: a non-empty string is a valid id/token; build "bad type" lists per field type, not one list for all.
 - Wrap every core call (reads too) for `Refusal`; a missed one surfaced as 500 (S6.13).
+- Two small writes per HTTP response on keep-alive = ~40 ms Nagle/delayed-ACK stall per call (found by Builder B). Write headers+body once and set TCP_NODELAY; measure with a keep-alive client, not one connection per request.
