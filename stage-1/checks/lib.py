@@ -241,6 +241,7 @@ class Svc:
         r = self.call("POST", "/_test/reset", body=w)
         eq(r.status, 204, "POST /_test/reset")
         self.world = w
+        self.mon.couriers = {c["courier_id"]: ["idle", None] for c in w["couriers"]}
         return w
 
     def ops(self, method, path, body=None, **kw):
