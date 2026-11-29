@@ -94,6 +94,8 @@ Scripts: `/var/tmp/dx-builder-b/tools/b4_measure.py`, `b4_container.sh`; raw: `/
 - Sequential day: every p99 is ≤ 11 % of its budget; per-request cost is dominated by the journal fsync (~8 ms on this
   host's btrfs), the policy's `admit` adds ~3 ms at 200 couriers (orders p50 11.4 vs ticks 8.2).
 - 50 in flight: p99 145–175 ms is over the plan's 100 ms p99 budget for reads/ticks; max 210 ms keeps 79 % of the
-  stated 1 s limit. Cause: one global lock held across each mutating request's fsync, so up to 50 queued requests
-  wait behind serial fsyncs. Not a core cost. The fix, if required, is group commit in `store.py`/`server.py` (A's paths).
+  stated 1 s limit. Cause (corrected after Builder A's instrumented breakdown, design-a.md @ f4feab2): the image already
+  has group commit (4ab3af0), so the lock is not held across fsync; per request: lock wait p50 25 ms, in-lock p50 0.2 ms,
+  shared fsync p50 15 ms, ~1.1 ms single-core CPU per request → CPU queueing at 50 in flight. R8 budget (p99 ≤ 250 ms,
+  max ≤ 500 ms) is met.
 - Day max 440 ms (one `POST /orders`) is a single outlier under machine load 15; under the 500 ms budget.
