@@ -23,7 +23,10 @@ Requirement: `challenges/dispatch/spec/stage-1.md`. Contract: `factory/stage-1/P
 3. Under the **one global lock**: token (`Bearer`, scheme case-insensitive) → role table → path ids → body
    (`validate.py`, pure functions; restaurant ids checked against state) and Idempotency-Key header →
    repeated key → `stale_time` → `core.*` (Refusal → error response).
-4. Mutating POST with a stored response: append one journal line `{"delta": st.take_changes(), "idem": [...]}`, fsync, release lock, send.
+4. Mutating POST with a stored response: append one journal line `{"delta": st.take_changes(), "idem": [...]}` (os.write,
+   O_APPEND) under the lock; release the lock; **every** response (reads included) then waits until all journal lines
+   written before it left the lock are fsynced — one fsync covers every waiter (group commit), then it is sent.
+   Reason: fsync costs ~12 ms on this host; 50 serialized fsyncs would queue ~600 ms against the 1 s limit.
 5. An unexpected exception in core → 500 `internal` and state is rebuilt from disk (snapshot + journal), so memory never
    holds an un-journaled change.
 
@@ -52,3 +55,16 @@ Role table (unit-tested over every cell, tests_a/test_auth.py):
 
 ## Requirement → module map
 §2/§4/§5/§10 → server.py, validate.py; §2 durability/§10 restart/§11 → store.py; §3/§6–§9/§12 → core.py, policy_*.py (Builder B, Optimizer).
+
+## Evidence (A4, rev 4ab3af0131803fc4d8c082403af870d5302c0ca6, RUN.md image, --cpus 2 --memory 3g)
+Script `/var/tmp/dx-builder-a/scripts/ctr.sh` under `flock -o /var/tmp/band-heavy-dx.lock`:
+```
+start to healthy s 0.52
+responses before kill 1931; 50 in flight latency p50 78.5 ms p99 112.8 ms max 136.4 ms
+restart to healthy s 0.57
+replayed 1931 responses after SIGKILL restart, mismatches 0
+run 69 passed 69 failed 0 skipped 0          (stage-1/checks/run.sh against the container)
+```
+The 50-in-flight mix is 49 customers placing orders + 1 ops ticking (POST /orders budget p99 250 ms). Latency/startup at
+the largest volume are Builder B's measurement (B4); these are preparation numbers.
+Host unit tests: `cd stage-1 && python3.12 -m unittest discover -s tests_a -t .` → Ran 35 tests OK.
