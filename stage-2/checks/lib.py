@@ -309,6 +309,8 @@ class Svc:
         self.tag = "k%d-" % (os.getpid() % 100000)
         self.world = None
         self.seen_keys = {}
+        self.hi = 0
+        self.listeners = []
         self.lock = threading.Lock()
 
     def key(self):
@@ -350,6 +352,9 @@ class Svc:
                     else:
                         self.seen_keys[rk] = resp.raw
                 self.mon.observe(method, path, req, resp, replay=replay)
+                if resp.status in (200, 201) and method == "POST" and is_int(req.get("at")) and not path.startswith("/_test"):
+                    self.hi = max(self.hi, req["at"])
+                    for fn in self.listeners: fn(req["at"], resp)
         return resp
 
     # ---- world
@@ -359,6 +364,8 @@ class Svc:
         eq(r.status, 204, "POST /_test/reset")
         self.world = w
         self.seen_keys = {}
+        self.hi = 0
+        self.listeners = []
         self.mon.seed(w)
         return w
 

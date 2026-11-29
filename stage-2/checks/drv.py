@@ -1,0 +1,93 @@
+"""Courier-app driver (§Routes 'What the courier apps do') + an independent shared-travel pay model."""
+from lib import *
+
+class Driver:
+    """Plays the couriers of the current world by the spec, event by event, through the service's own routes.
+    Models pay independently: every leg's blocks shared floor(10*blocks/n) among the orders on board."""
+    def __init__(self, s):
+        self.s = s
+        self.loc = {c["courier_id"]: (c["location"]["x"], c["location"]["y"]) for c in s.world["couriers"]}
+        self.onboard = {c["courier_id"]: [] for c in s.world["couriers"]}
+        self.leave = {c["courier_id"]: None for c in s.world["couriers"]}
+        self.pay = {}
+        self.info = {}      # order_id -> order object (static fields)
+        self.reports = []   # (cid, event, oid, at)
+        s.listeners.append(self._on_response)
+
+    def _on_response(self, at, resp):
+        b = resp.body
+        if not isinstance(b, dict): return
+        for r in b.get("routes", []):
+            cid = r["courier_id"]
+            if r["stops"]:
+                if self.leave[cid] is None: self.leave[cid] = at
+            else:
+                self.leave[cid] = None
+
+    def order(self, oid):
+        if oid not in self.info: self.info[oid] = self.s.get_order(oid)
+        return self.info[oid]
+
+    def sync(self, at):
+        """learn which idle couriers just got a route: they leave at `at`"""
+        for c in self.s.ops("GET", "/couriers").body["couriers"]:
+            cid = c["courier_id"]
+            if c["route"] and self.leave[cid] is None: self.leave[cid] = at
+            if not c["route"]: self.leave[cid] = None
+        return
+
+    def courier(self, cid):
+        return self.s.get_courier(cid)
+
+    def next_event(self):
+        """earliest (time, cid, event, oid) over couriers with a route"""
+        best = None
+        for c in self.s.ops("GET", "/couriers").body["couriers"]:
+            if not c["route"]: continue
+            cid = c["courier_id"]; st = c["route"][0]; o = self.order(st["order_id"])
+            where = (o["dropoff"]["x"], o["dropoff"]["y"]) if st["action"] == "dropoff" else self.restloc(o)
+            arr = self.leave[cid] + 20 * (abs(self.loc[cid][0] - where[0]) + abs(self.loc[cid][1] - where[1]))
+            if st["action"] == "pickup": arr = max(arr, o["ready_at"])
+            ev = "picked_up" if st["action"] == "pickup" else "delivered"
+            key = (arr, cid)
+            if best is None or key < best[0]: best = (key, ev, st["order_id"], where)
+        return best
+
+    def restloc(self, o):
+        for r in self.s.world["restaurants"]:
+            if r["restaurant_id"] == o["restaurant_id"]: return (r["location"]["x"], r["location"]["y"])
+
+    def step(self):
+        """perform the earliest report; returns False when nobody has a route"""
+        b = self.next_event()
+        if b is None: return False
+        (arr, cid), ev, oid, where = b
+        at = max(arr, self.s.hi)
+        # pay model: leg from the courier's location to this stop, shared by the orders on board
+        blocks = abs(self.loc[cid][0] - where[0]) + abs(self.loc[cid][1] - where[1])
+        n = len(self.onboard[cid])
+        for o2 in self.onboard[cid]: self.pay[o2] = self.pay.get(o2, 0) + 10 * blocks // n
+        r = self.s.report(cid, ev, oid, at)
+        eq(r.status, 200, "report %s %s %s at %d: %r" % (cid, ev, oid, at, r))
+        self.reports.append((cid, ev, oid, at))
+        self.loc[cid] = where
+        if ev == "picked_up": self.onboard[cid].append(oid)
+        else: self.onboard[cid].remove(oid)
+        self.leave[cid] = at if r.body["courier"]["route"] else None
+        return True
+
+    def run(self, max_steps=5000, tick_every=60):
+        """drive until nobody has a route; if orders still wait, tick (guard dispatches by promised_by)"""
+        steps = 0
+        while steps < max_steps:
+            steps += 1
+            if self.step(): continue
+            waiting = [o for o in self.s.all_orders() if o["status"] == "placed"]
+            if not waiting: return
+            at = max(self.s.hi + tick_every, min(o["promised_by"] for o in waiting) + 1) if False else self.s.hi + tick_every
+            r = self.s.tick(at); eq(r.status, 200)
+        raise Fail("driver did not finish in %d steps" % max_steps)
+
+    def expect_courier_part(self, o):
+        r = o["price"] * 70 // 100
+        return min(600 + self.pay.get(o["order_id"], 0), o["price"] - r)

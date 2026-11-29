@@ -3,8 +3,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lib
 REG = []
 SLICES = {  # slice id -> sections it delivers
-    "A1": ["S2", "S4", "S5"], "B1": ["S3", "S6", "S8", "S1"], "A2": ["S10", "S3", "S2"],
-    "B2": ["S7", "S9", "S6"], "B3": ["S12"], "A3": ["S11", "S6", "S9"], "A4": ["S2"],
+    "A1": ["S2", "S4", "S5", "CAPA", "PST"], "B1": ["S3", "S6", "S8", "S1", "CAP", "REP", "RTE", "GRD", "S7"], "A2": ["S10", "S3", "S2", "UPG"],
+    "B2": ["S7", "S9", "S6", "PAY", "PST"], "B3": ["S12"], "A3": ["S11", "S6", "S9", "CON"], "A4": ["S2"], "O1": ["S12", "POL"],
 }
 def test(tid, clause, kind="explicit"):
     def deco(f):
