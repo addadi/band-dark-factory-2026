@@ -1,2 +1,4 @@
 # Tester verdicts, stage 1 (one line per verdict)
 - PASS 089df13d76b223e7c6b9d87133b09b91a6db9c18 slices B1 (S3 S6 S7 S8 §1.4 guard): run at c91d979 (core.py/policy_*.py byte-identical to 089df13), suite c91d979 46 run / 45 passed / 1 failed; the one failure S6.13 (GET /orders?after=unknown -> 500) is server-side, owner Builder A. B2 §9 and B3 §12 checks not yet written: pending.
+- PASS 089df13d76b223e7c6b9d87133b09b91a6db9c18 slices B2 (§7 §9 ledger/summary/value): suite 6e4b730f76b649ac8e28193311f15124c398a1d4 at 3f8feb24 server: S9+S7 all pass (56/56). B3 §12 policy: no blocking clause (starting point); value yardstick = Optimizer's.
+- PASS 3f8feb24ec555e4e27e2b7a874ab12123a4a7fb3 slices A1 (HTTP/auth/validation/check order), A3 list queries: 56 run/56 pass with suite 6e4b730f76b649ac8e28193311f15124c398a1d4 (no §10/§11 tests yet -> A2 and §11 pending).
