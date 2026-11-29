@@ -179,3 +179,35 @@ def _(s):
     r = s.tick(g2["promised_by"]); eq(r.status, 200)
     eq(r.body["dispatches"], [{"courier_id": idle[0], "order_id": o2["order_id"]}])
     check(any(x["courier_id"] == idle[0] for x in r.body["routes"]), "the dispatched courier has a routes item (R10)")
+
+@test("CAP.6-restart-keeps-policy-state", "§2 + §11: after a kill -9 restart the service continues exactly as the exporter would have (policy plans survive the journal replay): same follow-ups, same responses")
+def _(s):
+    import os, json
+    from t2_cap import cap_world as _cw
+    from t_s2 import restart
+    if not os.environ.get("RESTART_CMD"): raise Skip("RESTART_CMD not set")
+    w = wide_world(6)
+    for i, c in enumerate(w["couriers"]): c["capacity"] = 1 + i % 3
+    s.reset(w)
+    for i in range(24):
+        s.order("u1" if i % 2 else "u2", "r1", {"x": 14 + i % 9, "y": 16 + i % 5}, 7000 + 13 * i, 5 * i)
+    d = Driver(s)
+    for _ in range(10): d.step()
+    doc = s.call("GET", "/_test/export"); eq(doc.status, 200)
+    def follow(tag):
+        out = []
+        for i in range(8):
+            out.append(s.order("u1" if i % 2 else "u2", "r1", {"x": 20 + i, "y": 18}, 7100 + i, s.hi + 7, key=tag + "o%d" % i).raw)
+        dd = Driver(s); dd.leave = dict(s.leave)
+        out.append(s.tick(s.hi + 60, key=tag + "t").raw)
+        out.append(json.dumps([s.get_courier(c["courier_id"]) for c in s.world["couriers"]], sort_keys=True).encode())
+        out.append(json.dumps(s.all_orders(), sort_keys=True).encode())
+        return out
+    base_hi = s.hi
+    restart(s)
+    run_restart = follow("R-")
+    s.hi = base_hi
+    eq(s.call("POST", "/_test/import", raw=doc.raw).status, 204)
+    run_import = follow("R-")
+    for i, (a, b) in enumerate(zip(run_restart, run_import)):
+        eq(a, b, "follow-up response #%d differs between the restarted service and an import of the same state" % i)
