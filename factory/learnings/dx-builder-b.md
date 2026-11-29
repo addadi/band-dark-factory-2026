@@ -11,3 +11,5 @@
   per-request timing without reading the simulator: wrap `httpx.Client.send`.
 - `band brief --as …` is refused for this seat; rely on git log + pushed messages.
 - 2026-11-29 S1: every slice READY goes to the Tester directly with the Lead copied (Lead NOTE); a product change after a PASS needs a fresh READY to both.
+- 2026-11-29 S2: before blaming policy cost for a latency spike, time admit/plan and fsync waits in-process with a scratch wrapper (`/var/tmp/dx-builder-b/tools/timed_server.py`): the 840 ms spike was a host fsync stall (219 ms server-side), admit max 72 ms.
+- 2026-11-29 S2: Write tool needs a Read of the exact file first, even right after copying a stage folder; read 1-2 lines before overwriting.
