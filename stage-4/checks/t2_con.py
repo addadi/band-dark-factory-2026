@@ -24,7 +24,7 @@ def visible(page, t):
     l = tid(page, t)
     return l.count() > 0 and l.first.is_visible()
 def day(page):
-    d = {"summary": {k: txt(page, "summary-" + k) for k in ("at", "accepted", "delivered", "value")},
+    d = {"summary": {k: txt(page, "summary-" + k) for k in ("at", "accepted", "delivered", "value", "cancelled")},
          "couriers": children(page, "couriers"), "orders": children(page, "orders"), "error": visible(page, "console-error"),
          "error_text": txt(page, "console-error")}
     d["courier_cells"] = {}
@@ -68,7 +68,7 @@ with sync_playwright() as p:
     out["opened_api"] = {"summary": api("GET", "/summary", ops), "couriers": api("GET", "/couriers", ops)["couriers"],
                          "orders": api("GET", "/orders?limit=50", ops)["orders"]}
     out["by_status"] = {}
-    for st in ("placed", "dispatched", "picked_up", "delivered", ""):
+    for st in ("placed", "dispatched", "picked_up", "delivered", "cancelled", ""):
         tid(page, "orders-status").select_option(st); settle(page)
         d = day(page); out["by_status"][st] = {"orders": d["orders"], "cells": d["order_cells"],
                                                "api": api("GET", "/orders?limit=50" + ("&status=" + st if st else ""), ops)["orders"]}
@@ -123,7 +123,7 @@ def _(s):
     check(not ini["couriers"] and not ini["orders"], "courier/order rows shown before open: %r %r" % ((ini["couriers"] or [])[:2], (ini["orders"] or [])[:2]))
     check(not ini["error"], "console-error shown before any open")
     for t, n in o["initial_has_controls"].items(): check(n == 1, "data-testid %s present once (found %d)" % (t, n))
-    eq(o["status_options"], ["", "placed", "dispatched", "picked_up", "delivered"], "orders-status options: empty string + the four statuses")
+    eq(o["status_options"], ["", "placed", "dispatched", "picked_up", "delivered", "cancelled"], "orders-status options: empty string + the five statuses (stage 4: cancelled is the sixth option)")
 
 @test("CON.2-wrong-token", "Console: a token that is not the ops token shows `console-error` with a message and no part of the day (also after a good session: the day is cleared)")
 def _(s):
@@ -140,7 +140,7 @@ def _(s):
 def _(s):
     if not hasattr(s, "_con"): raise Skip("CON.1 did not run")
     o = s._con; d = o["opened"]; api = o["opened_api"]
-    for k in ("at", "accepted", "delivered", "value"):
+    for k in ("at", "accepted", "delivered", "value"):  # summary-cancelled is checked in CON.6
         check(d["summary"][k] is not None and d["summary"][k].lstrip("-").isdigit(), "summary-%s must be a plain decimal integer, got %r" % (k, d["summary"][k]))
         eq(int(d["summary"][k]), api["summary"][k], "summary-%s" % k)
     eq(d["couriers"], ["courier-" + c["courier_id"] for c in api["couriers"]], "courier rows in courier_id order")

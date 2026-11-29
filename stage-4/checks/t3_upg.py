@@ -42,7 +42,17 @@ class Stage2(Stage1):
 
 def strip3(o):
     """a stage-1/2 order object: without the stage-3 fields"""
-    return {k: v for k, v in o.items() if k not in ("scheduled_for", "eta")}
+    return {k: v for k, v in o.items() if k not in ("scheduled_for", "eta", "cancelled_at", "second_restaurant_id", "second_ready_at", "second_picked_up_at")}
+
+def strip_sum(sm):
+    return {k: v for k, v in sm.items() if k != "cancelled"}
+
+def strip_led(led):
+    out = []
+    for e in led:
+        eq((e["second_restaurant_id"], e["second_restaurant"]), (None, 0), "ledger entry of an earlier export has no second restaurant")
+        out.append({k: v for k, v in e.items() if k not in ("second_restaurant_id", "second_restaurant")})
+    return out
 
 def s1_world():
     return {"restaurants": [{"restaurant_id": "r1", "location": {"x": 10, "y": 12}, "prep_seconds": 600},
@@ -92,9 +102,10 @@ def _(s):
         eq([strip3(o) for o in got_orders], before_orders, "orders restored (stage-3 fields aside)")
         for o in got_orders:
             eq(o["scheduled_for"], None, "no order in an earlier export is scheduled")
+            eq((o["cancelled_at"], o["second_restaurant_id"], o["second_ready_at"], o["second_picked_up_at"]), (None, None, None, None), "no cancelled / two-restaurant order in an earlier export")
             check((o["status"] in ("dispatched", "picked_up")) == is_int(o["eta"]), "eta int exactly for dispatched/picked_up: %r" % o)
-        eq(s.all_ledger(), before_ledger, "ledger restored")
-        eq(s.summary(), before_sum, "summary restored (at, accepted, value)")
+        eq(strip_led(s.all_ledger()), before_ledger, "ledger restored")
+        eq(strip_sum(s.summary()), before_sum, "summary restored (at, accepted, value)"); eq(s.summary()["cancelled"], 0)
         # byte-for-byte replay of every earlier response, and key reuse still detected
         bad = []
         for token, path, body, key, r1 in rec:
@@ -106,7 +117,7 @@ def _(s):
         # courier records: capacity 1, held order, derived route, location kept
         for cid, c1 in couriers1.items():
             c2 = s.get_courier(cid)
-            eq(c2["capacity"], 1, "capacity 1 for every courier"); eq(c2["shift"], None, "no courier has a shift"); eq(c2["location"], c1["location"], "location kept"); eq(c2["delivered_count"], c1["delivered_count"])
+            eq(c2["capacity"], 1, "capacity 1 for every courier"); eq(c2["shift"], None, "no courier has a shift"); eq(c2["offline"], False, "no courier is offline"); eq(c2["location"], c1["location"], "location kept"); eq(c2["delivered_count"], c1["delivered_count"])
             held = [c1["order_id"]] if c1["order_id"] else []
             eq(c2["order_ids"], held, "order_ids = the held order")
             if c1["status"] == "to_pickup":
@@ -123,7 +134,7 @@ def _(s):
                 if t < 0: continue
                 e = exp_order(o, t); r = s.ops("GET", "/orders/%s?as_of=%d" % (o["order_id"], t))
                 if e is None: eq(r.status, 404, "as_of before placed")
-                else: eq({k: v for k, v in r.body.items() if k != "scheduled_for"}, e, "as_of=%d on an imported order" % t)
+                else: eq(strip3(r.body), strip3(e), "as_of=%d on an imported order" % t)
 
 @test("UPG.2-day-continues-after-import", "Upgrades: after importing a stage-1 document the day continues (reports for held orders, ticks, new orders) with valid routes and correct pay (600 + 10*blocks restaurant->drop-off for held orders)")
 def _(s):
@@ -190,6 +201,15 @@ def day_on_stage2(s2):
     o = s2.get_order(first["order_id"])
     pk = post("/couriers/%s/reports" % big["courier_id"], {"event": "picked_up", "order_id": first["order_id"], "at": o["ready_at"]}, "k-pk", "t" + big["courier_id"])
     check(pk.status == 200, repr(pk))
+    s2.leave[big["courier_id"]] = s2.hi          # it leaves at once after its report (the manual report bypassed the driver)
+    for cid in ("c1", "c2", "c3"):
+        if cid == big["courier_id"]: continue
+        rc = s2.get_courier(cid)
+        if rc["route"] and rc["route"][0]["action"] == "pickup":
+            oo = s2.get_order(rc["route"][0]["order_id"])
+            r = post("/couriers/%s/reports" % cid, {"event": "picked_up", "order_id": oo["order_id"], "at": max(oo["ready_at"], s2.hi)}, "k-pk-" + cid, "t" + cid)
+            check(r.status == 200, repr(r))
+            s2.leave[cid] = s2.hi
     return rec
 
 def history_leave(s, c):
@@ -212,12 +232,12 @@ def _(s):
         got = s.all_orders()
         eq([strip3(o) for o in got], before_orders, "orders restored (stage-3 fields aside)")
         for o in got:
-            eq(o["scheduled_for"], None)
+            eq(o["scheduled_for"], None); eq((o["cancelled_at"], o["second_restaurant_id"]), (None, None))
             check((o["status"] in ("dispatched", "picked_up")) == is_int(o["eta"]), "eta int exactly for dispatched/picked_up: %r" % o)
-        eq(s.all_ledger(), before_ledger); eq(s.summary(), before_sum)
+        eq(strip_led(s.all_ledger()), before_ledger); eq(strip_sum(s.summary()), before_sum)
         for cid, c2 in cs.items():
             c3 = s.get_courier(cid)
-            eq({k: v for k, v in c3.items() if k != "shift"}, c2, "courier record kept (stage-2 fields) for " + cid); eq(c3["shift"], None)
+            eq({k: v for k, v in c3.items() if k not in ("shift", "offline")}, c2, "courier record kept (stage-2 fields) for " + cid); eq(c3["shift"], None)
         bad = []
         for token, path, body, key, r1 in rec:
             r2 = s.call("POST", path, token=token, body=body, key=key, monitor=False)
@@ -252,5 +272,5 @@ def _(s):
         check_etas(s, d3, "after the upgrade")
         d3.run()
         eq([strip3(o) for o in s.all_orders()], ref_orders, "orders after the same reports")
-        eq(s.all_ledger(), ref_ledger, "ledger (pay accrued before the export included)")
-        eq(s.summary(), ref_sum, "summary")
+        eq(strip_led(s.all_ledger()), ref_ledger, "ledger (pay accrued before the export included)")
+        eq(strip_sum(s.summary()), ref_sum, "summary")

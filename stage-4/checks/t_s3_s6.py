@@ -195,7 +195,7 @@ def _(s):
     ob, at = s.dispatch_order(o1["order_id"], 0) if s.get_order(o1["order_id"])["status"] == "placed" else (s.get_order(o1["order_id"]), 0)
     s.run_order(ob, at)
     r = s.ops("GET", "/orders?status=delivered"); eq([o["order_id"] for o in r.body["orders"]], [ob["order_id"]], "delivered filter")
-    for st in ("bogus", "PLACED", "", "cancelled"):
+    for st in ("bogus", "PLACED", "", "canceled", "second_picked_up"):
         r = s.ops("GET", "/orders?status=" + st); eq((r.status, r.code), (422, "validation_failed"), "status=%r" % st)
 
 @test("S6.13-list-422", "§6 a `limit` outside 1..200 (or not an integer) or an `after` that is not a known order is 422 validation_failed")
