@@ -1,5 +1,5 @@
 """The one policy switch (Optimizer-owned). "start" = the §12 starting policy, "opt" = policy_opt."""
-POLICY = "start"
+POLICY = "opt"
 
 
 def get():
