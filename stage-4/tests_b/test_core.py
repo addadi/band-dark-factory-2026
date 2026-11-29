@@ -1,4 +1,4 @@
-"""Unit tests for stage-3 app/core.py (Builder B). Run: cd stage-2 && python3.12 -m unittest discover -s tests_b -t ."""
+"""Unit tests for stage-4 app/core.py (Builder B). Run: cd stage-2 && python3.12 -m unittest discover -s tests_b -t ."""
 import json
 import types
 import unittest
@@ -76,7 +76,8 @@ class ResetTest(Base):
         st = core.reset(world((None, 3)))
         self.assertEqual(core.get_courier(st, "c1"), {
             "courier_id": "c1", "status": "idle", "location": {"x": 3, "y": 40}, "order_id": None,
-            "delivered_count": 0, "capacity": 1, "order_ids": [], "route": [], "shift": None})
+            "delivered_count": 0, "capacity": 1, "order_ids": [], "route": [], "shift": None,
+            "offline": False})
         self.assertEqual(core.get_courier(st, "c2")["capacity"], 3)
         for bad in (0, 5, True, 2.0, "2"):
             with self.assertRaises(Refusal):
@@ -249,7 +250,8 @@ class PayTest(Base):
         self.assertEqual(st.pay["o000002"], 670)
         led = core.list_ledger(st)["entries"]
         self.assertEqual(led[0], {"order_id": "o000001", "courier_id": "c1", "restaurant_id": "r1", "price": 8400,
-                                  "restaurant": 5880, "courier": 730, "platform": 1790})
+                                  "restaurant": 5880, "courier": 730, "platform": 1790,
+                                  "second_restaurant_id": None, "second_restaurant": 0})
         self.assertEqual(led[1]["courier"], 600 + 670)
         self.assertEqual(sum(led[1][k] for k in ("restaurant", "courier", "platform")), 8400)
 
@@ -277,8 +279,8 @@ class PayTest(Base):
         self.assertEqual((e["restaurant"], e["courier"], e["platform"]), (700, 300, 0))  # capped at price − restaurant
 
     def test_split_function(self):
-        self.assertEqual(core.split(8400, 260), (5880, 860, 1660))
-        self.assertEqual(core.split(1000, 10000), (700, 300, 0))
+        self.assertEqual(core.split(8400, 260), (5880, 0, 860, 1660))
+        self.assertEqual(core.split(1000, 10000), (700, 0, 300, 0))
 
 
 class ValueTableTest(unittest.TestCase):
@@ -334,7 +336,7 @@ class AsOfTest(Base):
         self.assertEqual((o2["status"], o2["courier_id"], o2["dispatched_at"]), ("placed", None, None))
         self.assertEqual(core.get_order(st, "o000002", 5000), dict(core.get_order(st, "o000002"), eta=None))
         s = core.summary(st, 2119)
-        self.assertEqual(s, {"at": 2119, "accepted": 2, "delivered": 0, "value": 0,
+        self.assertEqual(s, {"at": 2119, "accepted": 2, "delivered": 0, "cancelled": 0, "value": 0,
                              "restaurant_total": 0, "courier_total": 0, "platform_total": 0})
         s = core.summary(st, 2120)
         self.assertEqual((s["delivered"], s["value"], s["courier_total"]), (1, 8400 * 1700 // 1800, 860))
