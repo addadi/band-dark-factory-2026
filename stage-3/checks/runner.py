@@ -20,7 +20,7 @@ def main():
     want = sys.argv[2:]
     here = os.path.dirname(os.path.abspath(__file__))
     for f in sorted(os.listdir(here)):
-        if (f.startswith("t_") or f.startswith("t2_")) and f.endswith(".py"):
+        if (f.startswith("t_") or f.startswith("t2_") or f.startswith("t3_")) and f.endswith(".py"):
             importlib.import_module(f[:-3])
     secs = set()
     for w in want:
