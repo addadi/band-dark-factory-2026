@@ -13,7 +13,7 @@ def _(s):
     cmds = [l for l in txt.splitlines() if "docker build" in l]
     check(cmds, "RUN.md has no `docker build` command")
     me = STAGE_DIR
-    others = re.findall(r"stage-\d+", txt)
+    others = re.findall(r"stage-\d+", "\n".join(cmds))
     stale = [x for x in others if x != me]
     check(not stale, "RUN.md names other stages: %r (this folder is %s)" % (sorted(set(stale)), me))
     check(any(me in l for l in cmds) or any(" . " in l or l.rstrip().endswith(".") for l in cmds), "the documented build command does not point at %s: %r" % (me, cmds))

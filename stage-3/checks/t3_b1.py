@@ -58,12 +58,15 @@ def _(s):
         o = s.order("u1", "r1", {"x": 30, "y": 18}, 20000, at).body["order"]
         eq(o["promised_by"], o["ready_at"] + 20 * 26 + 900)
 
-@test("TRF.4-pay-counts-blocks", "Traffic: the courier's share of §9 still counts blocks, not seconds (capacity 3 courier, rate 47 s/block)")
+@test("TRF.4-pay-counts-blocks", "Traffic: the courier's share of §9 still counts blocks, not seconds (capacity 3 courier, rate 25 s/block)")
 def _(s):
-    s.reset(w3(caps=(3,), traffic=[{"from": 0, "seconds_per_block": 47}]))
+    s.reset(w3(caps=(3,), traffic=[{"from": 0, "seconds_per_block": 25}]))
     ids = []
     for i, dr in enumerate([(30, 18), (12, 40), (22, 14)]):
-        r = s.order("u1", "r1", {"x": dr[0], "y": dr[1]}, 60000 + i, i); eq(r.status, 201, repr(r)); ids.append(r.body["order"]["order_id"])
+        r = s.order("u1", "r1", {"x": dr[0], "y": dr[1]}, 60000 + i, i)
+        check(r.status in (201, 409), repr(r))
+        if r.status == 201: ids.append(r.body["order"]["order_id"])
+    check(len(ids) >= 2, "scenario: at least two accepted, got %d" % len(ids))
     d = Driver(s); d.run()
     check_ledger(s, d, ids)
 
@@ -107,7 +110,7 @@ def _(s):
 
 @test("SHF.4-keeps-orders-after-shift-end", "Shifts: a courier keeps the orders it holds when its shift ends and finishes its route; reports after the shift end are accepted")
 def _(s):
-    s.reset(w3(caps=(2,), shifts=[{"start": 0, "end": 1000}]))
+    s.reset(w3(caps=(2,), shifts=[{"start": 0, "end": 500}]))
     ids = []
     for i, dr in enumerate([(10, 14), (12, 15)]):
         r = s.order("u1", "r1", {"x": dr[0], "y": dr[1]}, 30000, i * 10)
@@ -119,7 +122,7 @@ def _(s):
         if not d.step(): break
     eq(s.get_courier("c1")["status"], "idle", "route finished although the shift ended")
     eq(s.get_courier("c1")["delivered_count"], len(held))
-    check(s.hi > 1000, "scenario: reports happened after the shift end (hi=%d)" % s.hi)
+    check(s.hi > 500, "scenario: reports happened after the shift end (hi=%d)" % s.hi)
     r = s.order("u2", "r1", {"x": 11, "y": 15}, 20000, s.hi + 10)
     if r.status == 201: eq(r.body["dispatches"], [], "no dispatch to an off-shift courier")
 

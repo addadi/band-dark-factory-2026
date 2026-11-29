@@ -72,13 +72,20 @@ def _(s):
     eq((sm["value"], sm["delivered"], sm["at"]), (8401, 1, pb + 2000), "value from delivered_at (on time), not -floor(price/2)")
     r = s.ops("GET", "/summary?as_of=%d" % (pb + 1801)).body; eq(r["value"], 8401, "as_of after the late delivery's own time: delivered by then")
 
+def two_sites(shifts=None):
+    w = {"restaurants": [{"restaurant_id": "r1", "location": {"x": 10, "y": 12}, "prep_seconds": 600},
+                         {"restaurant_id": "r2", "location": {"x": 200, "y": 200}, "prep_seconds": 600}],
+         "couriers": [{"courier_id": "c1", "location": {"x": 10, "y": 12}, "token": "tc1"}, {"courier_id": "c2", "location": {"x": 200, "y": 200}, "token": "tc2"}],
+         "customers": [{"customer_id": "u1", "token": "tu1"}, {"customer_id": "u2", "token": "tu2"}], "ops_token": "tops"}
+    return w
+
 @test("LATE.5-ledger-accept-order", "Late reports: the ledger keeps the order in which `delivered` reports were accepted, not delivered_at order")
 def _(s):
-    s.reset(w3(caps=(1, 1)))
+    s.reset(two_sites())
     a = s.order("u1", "r1", {"x": 10, "y": 14}, 20000, 0).body["order"]
-    b = s.order("u2", "r1", {"x": 11, "y": 14}, 20000, 1).body["order"]
+    b = s.order("u2", "r2", {"x": 200, "y": 202}, 20000, 1).body["order"]
     ga, gb = s.get_order(a["order_id"]), s.get_order(b["order_id"])
-    check(ga["courier_id"] != gb["courier_id"], "scenario: two couriers")
+    check(ga["courier_id"] and gb["courier_id"] and ga["courier_id"] != gb["courier_id"], "scenario: two couriers")
     s.tick(3000)
     for g in (ga, gb): eq(s.report(g["courier_id"], "picked_up", g["order_id"], 700).status, 200)
     eq(s.report(ga["courier_id"], "delivered", ga["order_id"], 900).status, 200)
@@ -87,10 +94,11 @@ def _(s):
 
 @test("LATE.6-as-of-with-late-reports", "Late reports + Reading the past: as_of answers follow the report's own at (orders and summary at sampled times against an independent model)")
 def _(s):
-    s.reset(w3(caps=(1, 1)))
+    s.reset(two_sites())
     a = s.order("u1", "r1", {"x": 10, "y": 14}, 20000, 0).body["order"]
-    b = s.order("u2", "r1", {"x": 11, "y": 14}, 8001, 1).body["order"]
+    b = s.order("u2", "r2", {"x": 200, "y": 202}, 8001, 1).body["order"]
     ga, gb = s.get_order(a["order_id"]), s.get_order(b["order_id"])
+    check(ga["courier_id"] and gb["courier_id"], "scenario: both dispatched")
     s.tick(5000)
     for g in (ga, gb): eq(s.report(g["courier_id"], "picked_up", g["order_id"], 700).status, 200)
     eq(s.report(ga["courier_id"], "delivered", ga["order_id"], 900).status, 200)
@@ -138,14 +146,14 @@ def check_etas(s, d, label=""):
 
 @test("ETA.1-eta-single-order", "Delivery estimates: eta = when the courier makes the dropoff if it follows its route at exactly travel_seconds (rate at leaving), waits for ready_at, and makes no stop before the highest accepted at")
 def _(s):
-    tr = [{"from": 0, "seconds_per_block": 20}, {"from": 1500, "seconds_per_block": 40}, {"from": 4000, "seconds_per_block": 10}]
+    tr = [{"from": 0, "seconds_per_block": 20}, {"from": 1500, "seconds_per_block": 30}, {"from": 4000, "seconds_per_block": 10}]
     w = w3(caps=(1,), traffic=tr, cloc=(50, 50)); s.reset(w)
     r = s.order("u1", "r1", {"x": 30, "y": 18}, 30000, 100); eq(r.status, 201, repr(r))
     d = Driver(s)
     o = s.get_order(r.body["order"]["order_id"])
     if o["status"] == "placed": raise Skip("policy did not dispatch at placement")
-    # departure at 100 from (50,50): 78 blocks at 20 -> arrives 1660; leaves the pickup at max(arrival, ready 700, highest at 100) -> rate(1660) = 40 for the last trip
-    eq(o["eta"], 1660 + 40 * 26, "hand-worked eta right after dispatch")
+    # departure at 100 from (50,50): 78 blocks at 20 -> arrives 1660; leaves the pickup at max(arrival, ready 700, highest at 100) -> rate(1660) = 30 for the last trip
+    eq(o["eta"], 1660 + 30 * 26, "hand-worked eta right after dispatch")
     eq(r.body["order"]["eta"], o["eta"], "the 201 already shows the same eta")
     check_etas(s, d, "after dispatch")
     for at in (900, 1700, 2600, 5000):
