@@ -9,3 +9,6 @@
 - `git add <dir>` swept a __pycache__ into the repo: add explicit files only, or run python with -B / PYTHONDONTWRITEBYTECODE.
 - plant.py/faultrun.sh need the suite sections named per stage (S12 simulator days and CON console tests cost ~40 s each: leave them out of fault runs); a fault that survives the suite can still be visible with a 30-line own check (polrestart.py) — send such survivors with the exact behaviour to compare.
 - Next stage: plant faults on the new journal/store lines the first hour, not at the gate.
+- S3 gate: my own probes again compared an export after a stored refusal (stale responses are stored per R4): put "export identical after restart" immediately after the restart, before any further request. Set PYTHONDONTWRITEBYTECODE=1 in the shell before running scripts that live in a committed folder (a .pyc got committed twice).
+- Writing the eta oracle from the spec text alone caught nothing the Tester missed, but the upgrade probe caught k18 that the suite did not: independent oracles on state the suite never builds (a mid-route multi-order courier at export) are worth the time.
+- Plant faults in the first hour of the stage, in the background, one batch per slice: the stage-3 batches (22 faults, 12 s each plus lock waits) cost ~9 minutes at the gate.
