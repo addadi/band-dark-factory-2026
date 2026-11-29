@@ -14,3 +14,5 @@
 - 2026-11-29 S2: before blaming policy cost for a latency spike, time admit/plan and fsync waits in-process with a scratch wrapper (`/var/tmp/dx-builder-b/tools/timed_server.py`): the 840 ms spike was a host fsync stall (219 ms server-side), admit max 72 ms.
 - 2026-11-29 S2: Write tool needs a Read of the exact file first, even right after copying a stage folder; read 1-2 lines before overwriting.
 - 2026-11-29 S3: run the container measurement as soon as the policy lands (before its PASS), under the lock: the Lead could rule on the budget line from those numbers and no re-measure was needed.
+- 2026-11-29 S4: a full rewrite of core per stage (Write after one Read) was faster than patching four features in place; the per-cell unit tests caught one wrong test (on-its-way reroute), not code.
+- 2026-11-29 S4: as_of reads in the burst matter: a history replay summary costs 4.5-8 ms at 5,000 orders and queues behind the one lock.
