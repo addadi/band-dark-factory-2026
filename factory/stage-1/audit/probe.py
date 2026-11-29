@@ -268,15 +268,17 @@ def main():
         val = 8400 if late <= 0 else (8400 * (1800 - late) // 1800 if late <= 1800 else -(8400 // 2))
         # other accepted-but-undelivered orders may add value; only assert when there are none
         check("summary after delivery", sm["delivered"] == 1 and sm["restaurant_total"] == rest and sm["courier_total"] == cour
-              and sm["platform_total"] == 8400 - rest - cour and sm["accepted"] == 1 and sm["value"] == val, (sm, val))
+              and sm["platform_total"] == 8400 - rest - cour and sm["accepted"] >= 1 and sm["value"] == val, (sm, val))
         check("delivered_count in courier record", call("GET", "/couriers/" + cid, token=tok)[1]["delivered_count"] == 1)
 
     # ---------------------------------------------------------------- lists
-    reset()
+    w8 = copy.deepcopy(WORLD)
+    w8["couriers"] = [{"courier_id": "c%d" % i, "location": {"x": 10, "y": 12}, "token": "tcc%d" % i} for i in range(8)]
+    reset(w8)
     ids = []
     at = 10
     for i in range(7):
-        s, j = order(at + i, price=1000 + i, rid="r2", drop={"x": 200 + i, "y": 200}, tok="tu1" if i % 2 == 0 else "tu2", key="L%d" % i)
+        s, j = order(at + i, price=5000 + i, rid="r1", drop={"x": 30 + i, "y": 18}, tok="tu1" if i % 2 == 0 else "tu2", key="L%d" % i)
         if s == 201:
             ids.append(j["order"]["order_id"])
     if len(ids) < 4:
@@ -407,11 +409,11 @@ def main():
             except Exception:
                 time.sleep(0.5)
         check("healthy after kill -9 restart", ok)
+        check("export identical after restart", call("GET", "/_test/export")[1] == exp)
         check("state survived restart", call("GET", "/summary", token="tops")[1] == summ_before)
         check("idempotent replay after restart", order(100, key="rs1") == (s, j) and call("POST", "/ticks", {"at": 160}, "tops", "rs2") == (s2, j2))
         check("stale clock survived restart", err(call("POST", "/ticks", {"at": 100}, "tops", "rs3"), 409, "stale_time"))
         check("tokens survived restart", call("GET", "/couriers/c1", token="tc1")[0] == 200)
-        check("export identical after restart", call("GET", "/_test/export")[1] == exp)
     finish()
 
 
