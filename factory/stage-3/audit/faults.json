@@ -1,0 +1,222 @@
+[
+ {
+  "id": "k01",
+  "rank": 1,
+  "clause": "\u00a7Traffic",
+  "file": "app/core.py",
+  "pattern": "travel\\(p, loc, t, st\\.traffic\\)",
+  "repl": "travel(p, loc, 0, st.traffic)",
+  "why": "eta trip rate not taken at departure",
+  "count": 2
+ },
+ {
+  "id": "k02",
+  "rank": 2,
+  "clause": "\u00a7Traffic",
+  "file": "app/core.py",
+  "pattern": "travel\\(r\\[\"location\"\\], dropoff, ready_at, st\\.traffic\\)",
+  "repl": "travel(r[\"location\"], dropoff, at, st.traffic)",
+  "why": "promised_by rate taken at placement, not ready_at",
+  "count": 1
+ },
+ {
+  "id": "k03",
+  "rank": 3,
+  "clause": "\u00a7Traffic",
+  "file": "app/core.py",
+  "pattern": "if e\\[\"from\"\\] <= t:",
+  "repl": "if e[\"from\"] < t:",
+  "why": "rate switches one second late at `from`",
+  "count": 1
+ },
+ {
+  "id": "k04",
+  "rank": 4,
+  "clause": "\u00a7Shifts",
+  "file": "app/core.py",
+  "pattern": "sh\\[\"start\"\\] <= t < sh\\[\"end\"\\]",
+  "repl": "sh[\"start\"] <= t <= sh[\"end\"]",
+  "why": "on shift at end second",
+  "count": 1
+ },
+ {
+  "id": "k05",
+  "rank": 5,
+  "clause": "\u00a7Shifts",
+  "file": "app/core.py",
+  "pattern": "sh\\[\"start\"\\] <= t < sh\\[\"end\"\\]",
+  "repl": "sh[\"start\"] < t < sh[\"end\"]",
+  "why": "not on shift at start second",
+  "count": 1
+ },
+ {
+  "id": "k06",
+  "rank": 6,
+  "clause": "R14/\u00a7Shifts",
+  "file": "app/core.py",
+  "pattern": "return on_shift\\(c, req_at\\) and on_shift\\(c, T\\)",
+  "repl": "return on_shift(c, req_at)",
+  "why": "dispatch ignores shift at dispatch time T (late report)",
+  "count": 1
+ },
+ {
+  "id": "k07",
+  "rank": 7,
+  "clause": "\u00a7Late reports",
+  "file": "app/core.py",
+  "pattern": "if last is not None and at < last:",
+  "repl": "if last is not None and at <= last:",
+  "why": "report at == previous report's at refused (R16)",
+  "count": 1
+ },
+ {
+  "id": "k08",
+  "rank": 8,
+  "clause": "\u00a7Late reports",
+  "file": "app/core.py",
+  "pattern": "at < o\\[\"dispatched_at\"\\]:\\n            return True",
+  "repl": "at < o[\"ready_at\"]:\n            return True",
+  "why": "picked_up bound is ready_at, not dispatched_at",
+  "count": 1
+ },
+ {
+  "id": "k09",
+  "rank": 9,
+  "clause": "\u00a7Late reports",
+  "file": "app/core.py",
+  "pattern": "st\\.max_at = max\\(st\\.max_at, at\\)  # a late report does not lower the highest accepted at",
+  "repl": "st.max_at = at",
+  "why": "late report lowers the highest accepted at",
+  "count": 1
+ },
+ {
+  "id": "k10",
+  "rank": 10,
+  "clause": "\u00a7Late reports",
+  "file": "app/core.py",
+  "pattern": "run_dispatch\\(st, st\\.max_at, courier_id, at\\)",
+  "repl": "run_dispatch(st, at, courier_id, at)",
+  "why": "late-report dispatches made at the report's at",
+  "count": 1
+ },
+ {
+  "id": "k11",
+  "rank": 11,
+  "clause": "\u00a7eta",
+  "file": "app/core.py",
+  "pattern": "            arrive = max\\(arrive, o\\[\"ready_at\"\\]\\)",
+  "repl": "            arrive = arrive",
+  "why": "eta ignores waiting for ready_at at a pickup",
+  "count": 1
+ },
+ {
+  "id": "k12",
+  "rank": 12,
+  "clause": "\u00a7eta",
+  "file": "app/core.py",
+  "pattern": "        t = max\\(arrive, st\\.max_at\\)\\n        p = loc",
+  "repl": "        t = arrive\n        p = loc",
+  "why": "eta ignores 'no earlier than the highest accepted at'",
+  "count": 1
+ },
+ {
+  "id": "k13",
+  "rank": 13,
+  "clause": "R15",
+  "file": "app/core.py",
+  "pattern": "elif cid == reporter or not st\\._before\\[cid\\]:",
+  "repl": "elif True:",
+  "why": "departure reset on every response (route change keeping first stop)",
+  "count": 1
+ },
+ {
+  "id": "k14",
+  "rank": 14,
+  "clause": "\u00a7Scheduled",
+  "file": "app/core.py",
+  "pattern": "sched < at \\+ r\\[\"prep_seconds\"\\]",
+  "repl": "sched <= at + r[\"prep_seconds\"]",
+  "why": "scheduled_for == at+prep refused",
+  "count": 1
+ },
+ {
+  "id": "k15",
+  "rank": 15,
+  "clause": "\u00a7Scheduled",
+  "file": "app/core.py",
+  "pattern": "ready_at = sched if sched is not None else at \\+ r\\[\"prep_seconds\"\\]",
+  "repl": "ready_at = at + r[\"prep_seconds\"]",
+  "why": "ready_at ignores scheduled_for",
+  "count": 1
+ },
+ {
+  "id": "k16",
+  "rank": 16,
+  "clause": "\u00a7Late reports",
+  "file": "app/core.py",
+  "pattern": "c\\[\"last_report_at\"\\] = at\\n",
+  "repl": "c[\"last_report_at\"] = c.get(\"last_report_at\")\n",
+  "why": "last report not remembered",
+  "count": 1
+ },
+ {
+  "id": "k17",
+  "rank": 17,
+  "clause": "\u00a711/R15",
+  "file": "app/core.py",
+  "pattern": "d\\[\"depart_at\"\\] = c\\.get\\(\"depart_at\"\\)",
+  "repl": "d[\"depart_at\"] = None",
+  "why": "export drops depart_at",
+  "count": 1
+ },
+ {
+  "id": "k18",
+  "rank": 18,
+  "clause": "\u00a7Upgrades",
+  "file": "app/upgrade.py",
+  "pattern": "c\\[\"depart_at\"\\] = first if lr is None else max\\(lr, first\\)",
+  "repl": "c[\"depart_at\"] = first",
+  "why": "v2 upgrade ignores last report for departure",
+  "count": 1
+ },
+ {
+  "id": "k19",
+  "rank": 19,
+  "clause": "\u00a7policy",
+  "file": "app/policy_start.py",
+  "pattern": "\\[\"ready_at\"\\] - 1800 <= at",
+  "repl": "[\"ready_at\"] - 1800 < at",
+  "why": "dispatch window 1,800 s shifted by one",
+  "count": 1
+ },
+ {
+  "id": "k20",
+  "rank": 20,
+  "clause": "\u00a7policy",
+  "file": "app/policy_start.py",
+  "pattern": "if end is not None and t >= end:",
+  "repl": "if end is not None and t > end:",
+  "why": "plan may leave for a pickup at the shift end",
+  "count": 1
+ },
+ {
+  "id": "k21",
+  "rank": 21,
+  "clause": "\u00a7Upgrades",
+  "file": "app/upgrade.py",
+  "pattern": "c\\[\"shift\"\\] = None",
+  "repl": "c[\"shift\"] = {\"start\": 0, \"end\": 86400}",
+  "why": "upgraded courier gets a shift",
+  "count": 1
+ },
+ {
+  "id": "k22",
+  "rank": 22,
+  "clause": "\u00a7Late reports",
+  "file": "app/core.py",
+  "pattern": "if body\\[\"event\"\\] == \"picked_up\":\\n        o = st\\.orders\\.get\\(body\\[\"order_id\"\\]\\)",
+  "repl": "if False:\n        o = st.orders.get(body[\"order_id\"])",
+  "why": "picked_up below dispatched_at never stale",
+  "count": 1
+ }
+]

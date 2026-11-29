@@ -49,7 +49,7 @@ class Sim:
         if sched is not None: b["scheduled_for"] = sched
         s, j = call("POST", "/orders", b, tok, key())
         if s == 201:
-            o = j["order"]; o["_rloc"] = RLOC[rid]; self.o[o["order_id"]] = o; self.absorb(j)
+            o = dict(j["order"]); o["_rloc"] = RLOC[rid]; self.o[o["order_id"]] = o; self.absorb(j)
         return s, j
     def tick(self, at):
         s, j = call("POST", "/ticks", {"at": at}, "tops", key())
@@ -268,10 +268,10 @@ def main():
                 try:
                     if call("GET", "/health")[0] == 200: break
                 except Exception: time.sleep(0.5)
+            check("restart: export identical (policy plans, departures, last reports)", call("GET", "/_test/export")[1] == snap[0])
             check("restart: etas equal", {x: call("GET", "/orders/" + x, token="tops")[1]["eta"] for x in acc} == etas)
             if first and lastrep is not None:
                 check("restart keeps the courier's last report: below it -> stale_time", err(call("POST", "/couriers/%s/reports" % first["courier_id"], {"event": "delivered", "order_id": "nope", "at": lastrep - 1}, "t" + first["courier_id"], key()), 409, "stale_time"))
-            check("restart: export identical", call("GET", "/_test/export")[1] == snap[0])
     tail()
 
 def tail():

@@ -224,7 +224,7 @@ def drive():
     check("as_of: %d times x summary+every order match my oracle" % len(sample), bad == 0, "%d mismatches" % bad)
     # export v2 + re-import keeps as_of
     s, doc = call("GET", "/_test/export")
-    check("export version 2", s == 200 and doc.get("version") == 2, doc.get("version") if isinstance(doc, dict) else doc)
+    check("export version 3", s == 200 and doc.get("version") == 3, doc.get("version") if isinstance(doc, dict) else doc)
     before = (call("GET", "/couriers", token="tops")[1], call("GET", "/summary", token="tops")[1])
     reset()
     check("import v2 204", call("POST", "/_test/import", doc)[0] == 204)
