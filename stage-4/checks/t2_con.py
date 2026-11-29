@@ -101,8 +101,12 @@ def _(s):
     s.reset(w)
     ids = []
     for i in range(130):
-        r = s.order("u1" if i % 2 else "u2", "r1", {"x": 14 + i % 9, "y": 16 + i % 5}, 6000 + 11 * i, 6 * i)
+        b = {"restaurant_id": "r1", "dropoff": {"x": 14 + i % 9, "y": 16 + i % 5}, "price": 6000 + 11 * i, "at": 6 * i}
+        if i % 6 == 0: b["second_restaurant_id"] = "r3"
+        r = s.cust("u1" if i % 2 else "u2", "POST", "/orders", b, key=s.key())
         if r.status == 201: ids.append(r.body["order"]["order_id"])
+    placed = [o for o in s.all_orders() if o["status"] == "placed"][:3]
+    for o in placed: check(s.cancel(o["customer_id"], o["order_id"], s.hi + 1).status == 200, "cancel a placed order")
     d = Driver(s)
     for _ in range(25):
         if not d.step(): break
@@ -175,3 +179,20 @@ def _(s):
     d = r["day"]
     eq(int(d["summary"]["at"]), r["api_summary"]["at"], "summary re-read (the tick moved `at`)")
     eq(d["orders"], ["order-" + x["order_id"] for x in r["api_orders"]], "delivered filter still applied after refresh")
+
+
+@test("CON.6-cancelled-and-second-pickup", "Console (stage 4): summary-cancelled shows the summary's cancelled as a plain decimal integer; a second pickup appears in courier-{id}-route as `second_pickup o4`; the `cancelled` filter lists cancelled orders")
+def _(s):
+    if not hasattr(s, "_con"): raise Skip("CON.1 did not run")
+    o = s._con; d = o["opened"]; api = o["opened_api"]
+    v = d["summary"]["cancelled"]
+    check(v is not None and v.lstrip("-").isdigit(), "summary-cancelled must be a plain decimal integer, got %r" % v)
+    eq(int(v), api["summary"]["cancelled"], "summary-cancelled")
+    check(api["summary"]["cancelled"] > 0, "scenario: cancelled orders exist")
+    canc = o["by_status"]["cancelled"]
+    check(canc["api"] and all(x["status"] == "cancelled" for x in canc["api"]), "scenario: cancelled filter has orders")
+    eq(canc["orders"], ["order-" + x["order_id"] for x in canc["api"]], "cancelled filter rows")
+    seconds = [c for c in api["couriers"] if any(x["action"] == "second_pickup" for x in c["route"])]
+    if not seconds: raise Skip("scenario: no courier has a second pickup on its route at that moment")
+    for c in seconds:
+        eq(d["courier_cells"][c["courier_id"]]["route"], route_text(c), "courier-%s-route with second_pickup" % c["courier_id"])
