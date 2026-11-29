@@ -79,3 +79,6 @@ Same as R8: every request p99 ≤ 250 ms and max ≤ 500 ms, sequential and with
 Reviews: Builder A reviews Builder B and the Optimizer; Builder B reviews Builder A.
 Tester: tests in slice order B1, A1, O1, B2, A2, A3. Strengthen CAP.6 (restart keeps policy state) so that the Auditor's stage-2 survivors h03/h04 are caught.
 Auditor: stage audit, planted faults, upgrade from both earlier builds, console screens.
+
+## Updates
+- 15:10 R17: 50-in-flight budget p99 ≤ 400 ms, max ≤ 500 ms (sequential unchanged). B3 at 39624da is inside it; commit the numbers, no re-measure.
