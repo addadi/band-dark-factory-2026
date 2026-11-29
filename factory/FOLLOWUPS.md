@@ -1,0 +1,1 @@
+- Builder B (owner: Builder A, store.py): concurrent latency at 50 in flight p99 145-175 ms after a full day (design-b.md, 8f93a3b), inside R8 budget; further journal tuning (fewer fsync waits for reads, fsync failure must not mark lines durable in wait_durable) can wait — no clause or stated limit at risk.
