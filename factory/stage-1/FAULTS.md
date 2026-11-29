@@ -28,3 +28,11 @@ catch rate: 14/17 (invalid excluded)
 - f01 (§1.4, R2): at `at == promised_by` an idle courier is left idle while an accepted order queued behind another courier stays `placed`. Behaviour the suite must cover: courier A busy with a queued order o2, courier B idle with an empty queue; a tick at exactly `promised_by(o2)` must dispatch o2 to B in that response (and, ideally, a tick one second before need not).
 - f14 (§9): `GET /ledger` with `limit` equal to the number of entries (and `after` the second-to-last entry with `limit=1`) must return `has_more: false`; the fault answers `true` on an exactly-full last page.
 - f02 (§1.1–1.3): the dispatch filter in `run_dispatch` is defence in depth; no black-box behaviour reaches it with a correct policy — judged equivalent for `policy_start`; to be revisited with `policy_opt` (Optimizer's pairs).
+
+## Re-run after R9 (checks commit a1053db8c394791e223784e54c0bf59a8e00a770, sections S8 S9)
+| id | result | first failing test |
+|---|---|---|
+| f01 | detected | S8.1-guard-at-promised-by |
+| f14 | detected | S9.11-ledger-has-more-boundary |
+
+Catch rate now 16/17; f02 remains an equivalent-for-`policy_start` survivor, to be rechecked once `policy_opt` is committed.
