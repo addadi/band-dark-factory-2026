@@ -1,4 +1,5 @@
 """Unit tests for the §12 starting policy (app/policy_start.py) through core."""
+import json
 import unittest
 from unittest import mock
 
@@ -82,6 +83,18 @@ class AdmitTest(Base):
         self.assertEqual(body["courier"]["order_id"], "o000003")
         core.tick(st, {"at": 660})
         self.assertEqual(st.policy["queues"], {"c1": ["o000002"]})
+
+    def test_refusal_leaves_policy_unchanged(self):
+        st = core.reset(world([("c1", 10, 12)], prep=600))
+        self.place(st, 0, drop=(10, 12))
+        self.place(st, 0, drop=(10, 13), price=2000)
+        st.orders["o000002"]["status"] = "dispatched"  # stale queue entry the policy has not reconciled yet
+        st._placed.discard("o000002")
+        before = json.dumps(st.policy, sort_keys=True)
+        order = {"order_id": "o000003", "restaurant_id": "r1", "dropoff": {"x": 10, "y": 12}, "price": 1000,
+                 "status": "placed", "placed_at": 10, "ready_at": 10, "promised_by": 9}  # impossible everywhere
+        self.assertFalse(policy_start.admit(st, order, 10))
+        self.assertEqual(json.dumps(st.policy, sort_keys=True), before)
 
     def test_reconcile_drops_guard_dispatched(self):
         st = core.reset(world([("c1", 10, 12)], prep=600))

@@ -73,7 +73,7 @@ def best_insertion(st, order, at):
     for cid in sorted(st.couriers):
         c = st.couriers[cid]
         t0, p0 = next_free(st, c, at)
-        queued = [st.orders[oid] for oid in q.get(cid, ())]
+        queued = [st.orders[oid] for oid in q.get(cid, ()) if st.orders[oid]["status"] == "placed"]
         old = walk(st, t0, p0, queued)
         if old is None:  # inserting only delays the queue: still impossible
             continue
@@ -88,10 +88,10 @@ def best_insertion(st, order, at):
 
 
 def admit(st, order, at):
-    reconcile(st)
-    best = best_insertion(st, order, at)
+    best = best_insertion(st, order, at)  # reads queues without changing them
     if best is None or 4 * best[0] < 3 * order["price"]:
-        return False
+        return False  # contract: st.policy unchanged on a refusal
+    reconcile(st)  # positions below count placed orders only, as best_insertion did
     _, cid, pos = best
     _queues(st).setdefault(cid, []).insert(pos, order["order_id"])
     return True
