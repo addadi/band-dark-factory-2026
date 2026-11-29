@@ -4,8 +4,9 @@ from lib import *
 class Driver:
     """Plays the couriers of the current world by the spec, event by event, through the service's own routes.
     Models pay independently: every leg's blocks shared floor(10*blocks/n) among the orders on board."""
-    def __init__(self, s):
+    def __init__(self, s, slow=None):
         self.s = s
+        self.slow = slow or {}   # courier_id -> extra seconds before each report (a slow courier)
         self.loc = {c["courier_id"]: (c["location"]["x"], c["location"]["y"]) for c in s.world["couriers"]}
         self.onboard = {c["courier_id"]: [] for c in s.world["couriers"]}
         self.leave = {c["courier_id"]: None for c in s.world["couriers"]}
@@ -48,6 +49,7 @@ class Driver:
             where = (o["dropoff"]["x"], o["dropoff"]["y"]) if st["action"] == "dropoff" else self.restloc(o)
             arr = self.leave[cid] + 20 * (abs(self.loc[cid][0] - where[0]) + abs(self.loc[cid][1] - where[1]))
             if st["action"] == "pickup": arr = max(arr, o["ready_at"])
+            arr += self.slow.get(cid, 0)
             ev = "picked_up" if st["action"] == "pickup" else "delivered"
             key = (arr, cid)
             if best is None or key < best[0]: best = (key, ev, st["order_id"], where)
