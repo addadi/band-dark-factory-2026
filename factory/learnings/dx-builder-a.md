@@ -11,3 +11,4 @@
 - S2: a restart script that hardcodes the stage folder silently swaps in the previous stage after the first restart test (34 false failures). Take the stage dir as an argument; check the first failing line names the stage you meant.
 - S2: build the console structure (exact children, exact text) and its Playwright test against the API first; styling after. One revision pass found stretched badges and wrapped meta only visible in screenshots.
 - S2: a copied stage folder carries the previous RUN.md; when a stage opens, rewrite RUN.md first and run its command as written (Auditor blocker at adf85fb).
+- S3: in band send, wrap the message in single quotes: zsh expanded backticks and $ in double quotes and sent a garbled note once.
