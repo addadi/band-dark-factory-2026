@@ -94,12 +94,12 @@ def route_text(c):
 def _(s):
     py = KICK + "/.venv/bin/python"
     if not os.path.exists(py): raise Skip("kickoff .venv (playwright) not available")
-    w = wide_world(6)
+    w = wide_world(30)
     for i, c in enumerate(w["couriers"]): c["capacity"] = 1 + i % 3
     s.reset(w)
     ids = []
-    for i in range(70):
-        r = s.order("u1" if i % 2 else "u2", "r1", {"x": 14 + i % 9, "y": 16 + i % 5}, 6000 + 11 * i, 10 * i)
+    for i in range(130):
+        r = s.order("u1" if i % 2 else "u2", "r1", {"x": 14 + i % 9, "y": 16 + i % 5}, 6000 + 11 * i, 6 * i)
         if r.status == 201: ids.append(r.body["order"]["order_id"])
     d = Driver(s)
     for _ in range(25):
