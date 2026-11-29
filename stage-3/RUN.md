@@ -12,9 +12,10 @@ docker build -t dispatch-s3 stage-3 && docker run -e PORT=8080 -p 8080:8080 disp
 - `DATA_DIR` (default `/data`, created at start): snapshot + journal; kept across a container restart.
 - `GET /health` answers `200` once state is loaded.
 - `GET /console`: the operations console (served by the service, nothing from another host); enter the ops token.
-- Stage 3 adds `traffic` (seconds per block by time of day) and courier `shift` at reset, `scheduled_for` on
-  `POST /orders`, late courier reports, `eta` on dispatched and picked-up orders, and `POST /_test/import` of a
-  stage-1 or stage-2 export (upgrade). Stage 2 brought courier `capacity`, routes, `GET /couriers` and `as_of`.
+- This service adds `traffic` (seconds per block by time of day) and courier `shift` at reset, `scheduled_for` on
+  `POST /orders`, late courier reports, `eta` on dispatched and picked-up orders, and `POST /_test/import` of an
+  export made by an earlier stage's service (upgrade). It keeps courier `capacity`, routes, `GET /couriers` and
+  `as_of` on `GET /orders/{id}` and `GET /summary`.
 
 Without Docker: `cd stage-3 && PORT=8080 DATA_DIR=/tmp/dispatch-data python3.12 -m app.server`.
 
