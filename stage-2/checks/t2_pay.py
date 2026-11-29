@@ -73,3 +73,33 @@ def _(s):
     check(len(ids) == 3, "three accepted")
     d = Driver(s); d.run()
     check_ledger(s, d, ids)
+
+@test("PAY.6-export-midtrip-keeps-pay", "Shared travel + §11: export with 2+ orders on board after a shared leg, import, deliver: the ledger courier part includes the pay accrued before the export")
+def _(s):
+    s.reset(two_rest_world((3,)))
+    ids = []
+    for i, (rid, dr) in enumerate([("r1", (30, 18)), ("r2", (31, 24)), ("r1", (25, 30))]):
+        r = s.order("u1", rid, {"x": dr[0], "y": dr[1]}, 60000 + 17 * i, i); eq(r.status, 201, repr(r)); ids.append(r.body["order"]["order_id"])
+    d = Driver(s)
+    for _ in range(12):
+        if d.shared > 0 and any(len(v) >= 2 for v in d.onboard.values()): break
+        check(d.step(), "ran out of stops before a shared leg")
+    else:
+        raise Skip("the route never had 2+ orders on board after a shared leg")
+    check(any(v > 0 for v in d.pay.values()), "scenario: some pay accrued before the export")
+    doc = s.call("GET", "/_test/export"); eq(doc.status, 200)
+    w = s.world
+    s.call("POST", "/_test/reset", body=solo_world()); 
+    eq(s.call("POST", "/_test/import", raw=doc.raw).status, 204)
+    s.world = w
+    d.run()
+    check_ledger(s, d, ids)
+
+@test("CAPA.5-couriers-string-order", "GET /couriers is in courier_id order and ids compare as strings: a reset listing c10, c2, c1 returns c1, c10, c2 (also after export/import)", "explicit")
+def _(s):
+    w = cap_world(caps=(2, 1, 3), ids=["c10", "c2", "c1"]); s.reset(w)
+    eq([c["courier_id"] for c in s.ops("GET", "/couriers").body["couriers"]], ["c1", "c10", "c2"], "reset order c10, c2, c1")
+    doc = s.call("GET", "/_test/export"); eq(doc.status, 200)
+    s.call("POST", "/_test/reset", body=solo_world())
+    eq(s.call("POST", "/_test/import", raw=doc.raw).status, 204); s.world = w
+    eq([c["courier_id"] for c in s.ops("GET", "/couriers").body["couriers"]], ["c1", "c10", "c2"], "after import")
