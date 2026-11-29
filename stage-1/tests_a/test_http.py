@@ -49,6 +49,23 @@ class Runtime(Base):
         self.assertEqual(self.order(at=0)[0], 201)
 
 
+class KeepAlive(Base):
+    def test_no_stall_on_keep_alive(self):  # plan budget: other requests p99 <= 100 ms; a 40 ms Nagle stall per call
+        import http.client
+        import time
+        c = http.client.HTTPConnection("127.0.0.1", self.s.port, timeout=10)
+        ts = []
+        for i in range(15):
+            t = time.perf_counter()
+            c.request("GET", "/summary", headers={"Authorization": "Bearer op"})
+            r = c.getresponse()
+            r.read()
+            ts.append(time.perf_counter() - t)
+            self.assertEqual(r.status, 200)
+        c.close()
+        self.assertLess(sorted(ts)[7], 0.02, ts)
+
+
 class CheckOrder(Base):
     """§4: token, what the caller may do, path ids, body, repeated key, stale_time, state."""
 

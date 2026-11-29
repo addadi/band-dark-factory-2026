@@ -1,6 +1,7 @@
 """HTTP layer (§2, §4, §5, §10, §11): routing, auth, check order, idempotency, journal-before-response."""
 import json
 import os
+import socket
 import sys
 import threading
 import traceback
@@ -172,6 +173,13 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "dispatch/1"
     sys_version = ""
 
+    def setup(self):
+        super().setup()
+        try:
+            self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+
     def log_message(self, fmt, *a):  # quiet
         pass
 
@@ -201,9 +209,10 @@ class Handler(BaseHTTPRequestHandler):
         if body is not None:
             self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        if data:
-            self.wfile.write(data)
+        # headers + body in ONE write: two small writes on a keep-alive socket stall ~40 ms (Nagle + delayed ACK)
+        self._headers_buffer.append(b"\r\n")
+        self._headers_buffer.append(data)
+        self.flush_headers()
 
     def _dispatch(self, method):
         try:
