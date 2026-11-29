@@ -1,4 +1,4 @@
-"""Unit tests for stage-2 app/core.py (Builder B). Run: cd stage-2 && python3.12 -m unittest discover -s tests_b -t ."""
+"""Unit tests for stage-3 app/core.py (Builder B). Run: cd stage-2 && python3.12 -m unittest discover -s tests_b -t ."""
 import json
 import types
 import unittest
@@ -76,7 +76,7 @@ class ResetTest(Base):
         st = core.reset(world((None, 3)))
         self.assertEqual(core.get_courier(st, "c1"), {
             "courier_id": "c1", "status": "idle", "location": {"x": 3, "y": 40}, "order_id": None,
-            "delivered_count": 0, "capacity": 1, "order_ids": [], "route": []})
+            "delivered_count": 0, "capacity": 1, "order_ids": [], "route": [], "shift": None})
         self.assertEqual(core.get_courier(st, "c2")["capacity"], 3)
         for bad in (0, 5, True, 2.0, "2"):
             with self.assertRaises(Refusal):
@@ -332,7 +332,7 @@ class AsOfTest(Base):
         self.assertIsNone(core.get_order(st, "o000002", 99))
         o2 = core.get_order(st, "o000002", 100)
         self.assertEqual((o2["status"], o2["courier_id"], o2["dispatched_at"]), ("placed", None, None))
-        self.assertEqual(core.get_order(st, "o000002", 5000), core.get_order(st, "o000002"))
+        self.assertEqual(core.get_order(st, "o000002", 5000), dict(core.get_order(st, "o000002"), eta=None))
         s = core.summary(st, 2119)
         self.assertEqual(s, {"at": 2119, "accepted": 2, "delivered": 0, "value": 0,
                              "restaurant_total": 0, "courier_total": 0, "platform_total": 0})

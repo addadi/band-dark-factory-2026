@@ -1,4 +1,5 @@
-"""Dispatch core, stage 2 (Builder B): state, capacity, routes, reports, shared-travel pay, guard, reads (incl. as_of).
+"""Dispatch core, stage 3 (Builder B): state, capacity, routes, reports, shared-travel pay, guard, reads (incl. as_of),
+traffic, shifts, scheduled orders, late reports, delivery estimates (eta).
 
 The server has already checked token, role, path ids, body shape, the repeated key and stale_time.
 Every Refusal is raised before any mutation, so a refusal changes nothing.
@@ -16,8 +17,28 @@ class Refusal(Exception):
         self.message = message or code
 
 
-def travel(a, b):
-    return 20 * (abs(a["x"] - b["x"]) + abs(a["y"] - b["y"]))
+DEFAULT_TRAFFIC = [{"from": 0, "seconds_per_block": 20}]
+
+
+def rate_at(traffic, t):
+    """seconds_per_block of the last entry whose from <= t."""
+    r = traffic[0]["seconds_per_block"]
+    for e in traffic:
+        if e["from"] <= t:
+            r = e["seconds_per_block"]
+        else:
+            break
+    return r
+
+
+def travel(a, b, t=0, traffic=DEFAULT_TRAFFIC):
+    """travel_seconds(a, b, t): the whole trip at the rate in force when it starts."""
+    return rate_at(traffic, t) * (abs(a["x"] - b["x"]) + abs(a["y"] - b["y"]))
+
+
+def on_shift(c, t):
+    sh = c.get("shift")
+    return sh is None or sh["start"] <= t < sh["end"]
 
 
 def blocks(a, b):
@@ -61,14 +82,72 @@ def _copy_order(o):
     return d
 
 
+def _public_order(st, o, etas):
+    """The order object of a read or response: the stored order plus `eta` (computed, never stored)."""
+    d = _copy_order(o)
+    d["eta"] = etas.get(o) if o["status"] in ("dispatched", "picked_up") else None
+    return d
+
+
+class _Etas:
+    """Per-read cache: eta of each held order, from its courier's route (stage-3 Delivery estimates)."""
+    def __init__(self, st):
+        self.st = st
+        self.done = {}
+
+    def get(self, o):
+        cid = o["courier_id"]
+        if cid not in self.done:
+            self.done[cid] = courier_etas(self.st, self.st.couriers[cid])
+        return self.done[cid].get(o["order_id"])
+
+
+def courier_etas(st, c):
+    """{order_id: eta} for the orders on a courier's route, as it stands at the highest accepted at."""
+    out = {}
+    t = c.get("depart_at")
+    p = c.get("depart_from")
+    if t is None:
+        t = st.max_at
+    if p is None:
+        p = c["location"]
+    for s in c["route"]:
+        o = st.orders[s["order_id"]]
+        if s["action"] == "pickup":
+            loc = st.restaurants[o["restaurant_id"]]["location"]
+            arrive = t + travel(p, loc, t, st.traffic)
+            arrive = max(arrive, o["ready_at"])
+        else:
+            loc = o["dropoff"]
+            arrive = t + travel(p, loc, t, st.traffic)
+        t = max(arrive, st.max_at)
+        p = loc
+        if s["action"] == "dropoff":
+            out[o["order_id"]] = t
+    return out
+
+
 def _copy_stops(route):
     return [{"order_id": s["order_id"], "action": s["action"]} for s in route]
 
 
-def _copy_courier(c):
+def _record(c):
+    """The courier record exactly as the spec shows it (no hidden fields)."""
+    sh = c.get("shift")
     return {"courier_id": c["courier_id"], "status": c["status"], "location": _loc(c["location"]),
             "order_id": c["order_id"], "delivered_count": c["delivered_count"], "capacity": c["capacity"],
-            "order_ids": list(c["order_ids"]), "route": _copy_stops(c["route"])}
+            "order_ids": list(c["order_ids"]), "route": _copy_stops(c["route"]),
+            "shift": None if sh is None else {"start": sh["start"], "end": sh["end"]}}
+
+
+def _copy_courier(c):
+    """Full internal copy: the record plus last_report_at, depart_at, depart_from."""
+    d = _record(c)
+    d["last_report_at"] = c.get("last_report_at")
+    d["depart_at"] = c.get("depart_at")
+    df = c.get("depart_from")
+    d["depart_from"] = None if df is None else _loc(df)
+    return d
 
 
 def _sync(c):
@@ -95,6 +174,7 @@ class State:
         self.max_at = 0
         self.policy = {}
         self.pay = {}
+        self.traffic = [dict(e) for e in DEFAULT_TRAFFIC]
         self._reindex()
         self._dirty_o = {}
         self._dirty_c = {}
@@ -168,6 +248,7 @@ class State:
             "max_at": self.max_at,
             "policy": _jcopy(self.policy),
             "pay": dict(self.pay),
+            "traffic": [dict(e) for e in self.traffic],
         }
 
     @staticmethod
@@ -183,6 +264,9 @@ class State:
         st.max_at = int(doc["max_at"])
         st.policy = _jcopy(doc.get("policy", {}))
         st.pay = {k: int(v) for k, v in doc.get("pay", {}).items()}
+        st.traffic = [dict(e) for e in (doc.get("traffic") or DEFAULT_TRAFFIC)]
+        for o in st.orders.values():
+            o.setdefault("scheduled_for", None)
         st._reindex()
         st._lmark = len(st.ledger)
         st._ppol = _jcopy(st.policy)
@@ -302,13 +386,20 @@ def reset(doc):
         cid = c["courier_id"]
         if not _nonempty(cid) or cid in st.couriers:
             raise Refusal(422, "validation_failed", "duplicate or empty courier_id")
+        sh = c.get("shift")
+        if sh is not None and (type(sh) is not dict or set(sh) != {"start", "end"}
+                               or type(sh["start"]) is not int or type(sh["end"]) is not int
+                               or not 0 <= sh["start"] < sh["end"]):
+            raise Refusal(422, "validation_failed", "shift must be {start, end} integers with 0 <= start < end")
         cap = c.get("capacity", 1)
         if type(cap) is not int or not 1 <= cap <= 4:
             raise Refusal(422, "validation_failed", "capacity must be an integer from 1 to 4")
         tok(c["token"], ("courier", cid))
         st.couriers[cid] = {"courier_id": cid, "status": "idle", "location": _loc(c["location"]),
                             "order_id": None, "delivered_count": 0, "capacity": cap,
-                            "order_ids": [], "route": []}
+                            "order_ids": [], "route": [],
+                            "shift": None if sh is None else {"start": sh["start"], "end": sh["end"]},
+                            "last_report_at": None, "depart_at": None, "depart_from": None}
     seen_u = set()
     for u in doc["customers"]:
         uid = u["customer_id"]
@@ -318,6 +409,20 @@ def reset(doc):
         tok(u["token"], ("customer", uid))
     tok(doc["ops_token"], ("ops", "ops"))
     st.tokens = tokens
+    tr = doc.get("traffic")
+    if tr is not None:
+        ok = type(tr) is list and len(tr) > 0
+        prev = None
+        for e in tr if ok else ():
+            if (type(e) is not dict or set(e) != {"from", "seconds_per_block"} or type(e["from"]) is not int
+                    or type(e["seconds_per_block"]) is not int or not 5 <= e["seconds_per_block"] <= 120
+                    or (prev is None and e["from"] != 0) or (prev is not None and e["from"] <= prev)):
+                ok = False
+                break
+            prev = e["from"]
+        if not ok:
+            raise Refusal(422, "validation_failed", "invalid traffic table")
+        st.traffic = [{"from": e["from"], "seconds_per_block": e["seconds_per_block"]} for e in tr]
     st.policy = {}
     st._reindex()
     return st
@@ -381,11 +486,18 @@ def _plan(st, at, reporter):
     return pairs or [], routes or {}
 
 
-def run_dispatch(st, at, reporter=None):
-    """Policy pairs and routes, checked; then the §1.4 guard; returns (dispatches, routes) for the response."""
+def _eligible(c, req_at, T):
+    """R14: a dispatch names a courier on shift at the request's `at` and at the dispatch time T."""
+    return on_shift(c, req_at) and on_shift(c, T)
+
+
+def run_dispatch(st, T, reporter=None, req_at=None):
+    """Policy pairs and routes, checked; then the §1.4 guard; departures; returns (dispatches, routes).
+    T is the dispatch time (the highest accepted at); req_at is the request's own at (differs for a late report)."""
+    req_at = T if req_at is None else req_at
     out = []
     used_o = set()
-    pairs, routes = _plan(st, at, reporter)
+    pairs, routes = _plan(st, T, reporter)
     for pair in pairs:
         try:
             cid, oid = pair
@@ -395,9 +507,9 @@ def run_dispatch(st, at, reporter=None):
         o = st.orders.get(oid) if isinstance(oid, str) else None
         if c is None or o is None or o["status"] != "placed" or oid in used_o:
             continue
-        if len(c["order_ids"]) >= c["capacity"]:
+        if len(c["order_ids"]) >= c["capacity"] or not _eligible(c, req_at, T):
             continue
-        _dispatch(st, cid, oid, at)
+        _dispatch(st, cid, oid, T)
         used_o.add(oid)
         out.append({"courier_id": cid, "order_id": oid})
     if isinstance(routes, dict):
@@ -414,31 +526,38 @@ def run_dispatch(st, at, reporter=None):
             st._remember(cid)
             c["route"] = new
             _sync(c)
-    out.extend(guard(st, at, used_o))
+    out.extend(guard(st, T, used_o, req_at))
     changed = []
     for cid in sorted(st._before):
-        r = st.couriers[cid]["route"]
+        c = st.couriers[cid]
+        r = c["route"]
+        # departures (R15): the reporter leaves its stop at T; a courier given a route from idle leaves at T
+        if not r:
+            c["depart_at"], c["depart_from"] = None, None
+        elif cid == reporter or not st._before[cid]:
+            c["depart_at"], c["depart_from"] = T, _loc(c["location"])
         if _rkey(r) != st._before[cid]:
             changed.append({"courier_id": cid, "stops": _copy_stops(r)})
     return out, changed
 
 
-def guard(st, at, used_o=None):
-    """§1.4: no courier holding nothing while a placed order is past promised_by (R2: promised_by <= at)."""
+def guard(st, at, used_o=None, req_at=None):
+    """§1.4: no on-shift courier holding nothing while a placed order is past promised_by (R2: promised_by <= at)."""
+    req_at = at if req_at is None else req_at
     out = []
     used_o = used_o if used_o is not None else set()
     due = sorted((st.orders[oid]["promised_by"], oid) for oid in st._placed
                  if st.orders[oid]["promised_by"] <= at)
     if not due:
         return out
-    idle = [cid for cid, c in st.couriers.items() if not c["order_ids"]]
+    idle = [cid for cid, c in st.couriers.items() if not c["order_ids"] and _eligible(c, req_at, at)]
     for _, oid in due:
         if not idle:
             break
         if oid in used_o:
             continue
         rloc = st.restaurants[st.orders[oid]["restaurant_id"]]["location"]
-        best = min(idle, key=lambda cid: (travel(st.couriers[cid]["location"], rloc), cid))
+        best = min(idle, key=lambda cid: (travel(st.couriers[cid]["location"], rloc, at, st.traffic), cid))
         idle.remove(best)
         _dispatch(st, best, oid, at)
         used_o.add(oid)
@@ -456,14 +575,18 @@ def place_order(st, customer_id, body):
     if r is None:
         raise Refusal(422, "validation_failed", "unknown restaurant_id")
     at = body["at"]
+    sched = body.get("scheduled_for")
+    if sched is not None and (type(sched) is not int or sched < at + r["prep_seconds"]):
+        raise Refusal(422, "validation_failed", "scheduled_for must be at least at + prep_seconds")
     dropoff = _loc(body["dropoff"])
-    ready_at = at + r["prep_seconds"]
+    ready_at = sched if sched is not None else at + r["prep_seconds"]
     order = {
         "order_id": f"o{st.order_seq + 1:06d}", "customer_id": customer_id,
         "restaurant_id": r["restaurant_id"], "dropoff": dropoff, "price": body["price"],
         "status": "placed", "placed_at": at, "ready_at": ready_at,
-        "promised_by": ready_at + travel(r["location"], dropoff) + 900,
+        "promised_by": ready_at + travel(r["location"], dropoff, ready_at, st.traffic) + 900,
         "courier_id": None, "dispatched_at": None, "picked_up_at": None, "delivered_at": None,
+        "scheduled_for": sched,
     }
     if not policy_select.get().admit(st, order, at):
         raise Refusal(409, "no_capacity", "the service cannot take this order")
@@ -473,9 +596,25 @@ def place_order(st, customer_id, body):
     st.orders[oid] = order
     st._index_order(oid, None)
     st._touch_o(oid)
-    st.max_at = at
-    dispatches, routes = run_dispatch(st, at)
-    return 201, {"order": _copy_order(order), "dispatches": dispatches, "routes": routes}
+    st.max_at = max(st.max_at, at)
+    dispatches, routes = run_dispatch(st, st.max_at)
+    return 201, {"order": _public_order(st, order, _Etas(st)), "dispatches": dispatches, "routes": routes}
+
+
+def report_stale(st, courier_id, body):
+    """Stage-3 Late reports, at the §4 stale_time step: stale if at < the courier's previous accepted report's at
+    (R16: equal is fine), or picked_up with at < the order's dispatched_at. Unknown/not-held orders are left to the
+    state step (wrong_order)."""
+    c = st.couriers[courier_id]
+    at = body["at"]
+    last = c.get("last_report_at")
+    if last is not None and at < last:
+        return True
+    if body["event"] == "picked_up":
+        o = st.orders.get(body["order_id"])
+        if o is not None and o["dispatched_at"] is not None and at < o["dispatched_at"]:
+            return True
+    return False
 
 
 def report(st, courier_id, body):
@@ -505,6 +644,7 @@ def report(st, courier_id, body):
                 st.pay[h] = st.pay.get(h, 0) + share
                 st._dirty_p[h] = True
     c["location"] = _loc(stop)
+    c["last_report_at"] = at
     c["route"].pop(0)
     if event == "picked_up":
         o["status"] = "picked_up"
@@ -521,16 +661,16 @@ def report(st, courier_id, body):
                         "price": o["price"], "restaurant": rs, "courier": cs, "platform": ps})
     _sync(c)
     st._touch_o(oid)
-    st.max_at = at
-    dispatches, routes = run_dispatch(st, at, courier_id)
-    return 200, {"courier": _copy_courier(c), "dispatches": dispatches, "routes": routes}
+    st.max_at = max(st.max_at, at)  # a late report does not lower the highest accepted at
+    dispatches, routes = run_dispatch(st, st.max_at, courier_id, at)
+    return 200, {"courier": _record(c), "dispatches": dispatches, "routes": routes}
 
 
 def tick(st, body):
     at = body["at"]
     _begin(st)
-    st.max_at = at
-    dispatches, routes = run_dispatch(st, at)
+    st.max_at = max(st.max_at, at)
+    dispatches, routes = run_dispatch(st, st.max_at)
     return 200, {"dispatches": dispatches, "routes": routes}
 
 
@@ -547,6 +687,7 @@ def order_as_of(o, t):
         d["courier_id"] = None
     d["status"] = ("delivered" if d["delivered_at"] is not None else "picked_up" if d["picked_up_at"] is not None
                    else "dispatched" if d["dispatched_at"] is not None else "placed")
+    d["eta"] = None  # no estimate in a read of the past
     return d
 
 
@@ -555,17 +696,17 @@ def get_order(st, order_id, as_of=None):
     if o is None:
         return None
     if as_of is None:
-        return _copy_order(o)
+        return _public_order(st, o, _Etas(st))
     return order_as_of(o, as_of)
 
 
 def get_courier(st, courier_id):
     c = st.couriers.get(courier_id)
-    return _copy_courier(c) if c is not None else None
+    return _record(c) if c is not None else None
 
 
 def list_couriers(st):
-    return {"couriers": [_copy_courier(st.couriers[cid]) for cid in sorted(st.couriers)]}
+    return {"couriers": [_record(st.couriers[cid]) for cid in sorted(st.couriers)]}
 
 
 def list_orders(st, status=None, limit=50, after=None):
@@ -579,6 +720,7 @@ def list_orders(st, status=None, limit=50, after=None):
     out = []
     has_more = False
     ids = st._ids
+    etas = _Etas(st)
     for i in range(start, len(ids)):
         o = st.orders[ids[i]]
         if status is not None and o["status"] != status:
@@ -586,7 +728,7 @@ def list_orders(st, status=None, limit=50, after=None):
         if len(out) == limit:
             has_more = True
             break
-        out.append(_copy_order(o))
+        out.append(_public_order(st, o, etas))
     return {"orders": out, "has_more": has_more}
 
 
@@ -624,7 +766,7 @@ def summary(st, as_of=None):
     tot = [0, 0, 0]
     for e in st.ledger:
         if st.orders[e["order_id"]]["delivered_at"] > t:
-            break  # ledger order = delivered order, delivered_at non-decreasing
+            continue  # late reports: ledger (acceptance) order no longer follows delivered_at
         delivered += 1
         tot[0] += e["restaurant"]
         tot[1] += e["courier"]
