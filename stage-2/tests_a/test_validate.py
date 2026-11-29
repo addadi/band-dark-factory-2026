@@ -127,6 +127,31 @@ class Bodies(unittest.TestCase):
         self.bad(v.reset_body, mutated(GOOD_RESET, ["customers", 0, "token"], "k1"))
 
 
+class Stage2(unittest.TestCase):
+    def test_capacity(self):
+        for ok in (1, 2, 3, 4):
+            v.reset_body(mutated(GOOD_RESET, ["couriers", 0, "capacity"], ok))
+        v.reset_body(copy.deepcopy(GOOD_RESET))  # absent → default 1 (core)
+        for bad in (0, 5, -1, True, False, 1.0, 2.5, "2", None, [], {}):
+            with self.subTest(bad=bad):
+                with self.assertRaises(Invalid):
+                    v.reset_body(mutated(GOOD_RESET, ["couriers", 0, "capacity"], bad))
+        with self.assertRaises(Invalid):  # capacity is a courier field only
+            v.reset_body(mutated(GOOD_RESET, ["customers", 0, "capacity"], 2))
+
+    def test_as_of(self):
+        self.assertIsNone(v.as_of_param({}, 100))
+        for ok, n in (("0", 0), ("100", 100), ("57", 57), ("007", 7)):
+            self.assertEqual(v.as_of_param({"as_of": [ok]}, 100), n)
+        for bad in ("101", "-1", "+5", "", " 5", "5 ", "1.0", "1e2", "x", "٣", "0x10"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(Invalid):
+                    v.as_of_param({"as_of": [bad]}, 100)
+        with self.assertRaises(Invalid):
+            v.as_of_param({"as_of": ["1", "2"]}, 100)
+        self.assertEqual(v.as_of_param({"as_of": ["0"]}, 0), 0)
+
+
 class HeaderAndQuery(unittest.TestCase):
     def test_idempotency_key(self):
         for bad in (None, "", "x" * 201):

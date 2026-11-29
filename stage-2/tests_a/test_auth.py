@@ -14,6 +14,7 @@ CELLS = {
     "get_order": (("o000001",), {"customer": None, "courier": 403, "ops": None}),
     "list_orders": ((), {"customer": 403, "courier": 403, "ops": None}),
     "get_courier": (("c1",), {"customer": 403, "courier": None, "ops": None}),
+    "list_couriers": ((), {"customer": 403, "courier": 403, "ops": None}),
     "report": (("c1",), {"customer": 403, "courier": None, "ops": 403}),
     "tick": ((), {"customer": 403, "courier": 403, "ops": None}),
     "summary": ((), {"customer": 403, "courier": 403, "ops": None}),
@@ -58,7 +59,8 @@ class Routes(unittest.TestCase):
     def test_routes(self):
         cases = [
             ("GET", "/health", "health"), ("GET", "/orders", "list_orders"), ("GET", "/orders/x", "get_order"),
-            ("GET", "/couriers/c1", "get_courier"), ("GET", "/summary", "summary"), ("GET", "/ledger", "ledger"),
+            ("GET", "/couriers/c1", "get_courier"), ("GET", "/couriers", "list_couriers"), ("GET", "/console", "console"),
+            ("POST", "/couriers", None), ("POST", "/console", None), ("GET", "/summary", "summary"), ("GET", "/ledger", "ledger"),
             ("GET", "/_test/export", "export"), ("POST", "/orders", "place_order"),
             ("POST", "/couriers/c1/reports", "report"), ("POST", "/ticks", "tick"),
             ("POST", "/_test/reset", "reset"), ("POST", "/_test/import", "import"),

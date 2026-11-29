@@ -13,6 +13,11 @@ from .store import Store, canonical
 from .validate import Invalid
 
 LOCK = threading.Lock()
+try:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "console.html"), "rb") as _f:
+        CONSOLE_HTML = _f.read()
+except OSError:
+    CONSOLE_HTML = b"<!doctype html><title>console</title><p>console not built</p>"
 STORE: Store = None  # set by main() / make_server()
 
 
@@ -40,6 +45,10 @@ def route(method, path):
             return "get_order", (parts[1],)
         if n == 2 and parts[0] == "couriers" and parts[1]:
             return "get_courier", (parts[1],)
+        if path == "/couriers":
+            return "list_couriers", ()
+        if path == "/console":
+            return "console", ()
         if path == "/summary":
             return "summary", ()
         if path == "/ledger":
@@ -66,6 +75,7 @@ ROLES = {
     "get_order": {"customer", "ops"},
     "list_orders": {"ops"},
     "get_courier": {"courier", "ops"},
+    "list_couriers": {"ops"},
     "report": {"courier"},
     "tick": {"ops"},
     "summary": {"ops"},
@@ -102,11 +112,20 @@ def handle(name, args, who, query, raw, idem_header, path):
     st = store.st
     role, cid = who
 
-    # path ids (§4: 404 after the caller check)
+    # path ids (§4: 404 after the caller check), then as_of (stage 2: checked after the order id)
     if name == "get_order":
         order = core.get_order(st, args[0])
         if order is None or (role == "customer" and order["customer_id"] != cid):
             raise Fail(404, "not_found", "unknown order")
+        try:
+            as_of = validate.as_of_param(query, st.max_at)
+        except Invalid as e:
+            raise Fail(422, "validation_failed", str(e))
+        if as_of is None:
+            return 200, order
+        order = core.get_order(st, args[0], as_of=as_of)
+        if order is None:  # placed after as_of
+            raise Fail(404, "not_found", "the order was not placed by as_of")
         return 200, order
     if name == "get_courier":
         c = core.get_courier(st, args[0])
@@ -127,7 +146,10 @@ def handle(name, args, who, query, raw, idem_header, path):
             after = validate.after_param(query)
             return 200, core.list_ledger(st, limit, after)
         if name == "summary":
-            return 200, core.summary(st)
+            as_of = validate.as_of_param(query, st.max_at)
+            return 200, (core.summary(st) if as_of is None else core.summary(st, as_of=as_of))
+        if name == "list_couriers":
+            return 200, {"couriers": [core.get_courier(st, c) for c in sorted(st.couriers)]}
 
         # mutating: body, then Idempotency-Key
         body = validate.parse_json(raw)
@@ -214,6 +236,15 @@ class Handler(BaseHTTPRequestHandler):
         self._headers_buffer.append(data)
         self.flush_headers()
 
+    def _send_html(self, data: bytes):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self._headers_buffer.append(b"\r\n")
+        self._headers_buffer.append(data)
+        self.flush_headers()
+
     def _dispatch(self, method):
         try:
             raw = self._read_body()
@@ -229,6 +260,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if name == "health":
             self._send(200, {"status": "ok"})
+            return
+        if name == "console":
+            self._send_html(CONSOLE_HTML)
             return
         query = parse_qs(url.query, keep_blank_values=True)
         with LOCK:

@@ -31,12 +31,12 @@ def is_int(v) -> bool:
     return type(v) is int  # bool is a subclass of int and is rejected
 
 
-def obj(v, required, where="body"):
-    """v must be a dict with exactly the keys in `required`."""
+def obj(v, required, where="body", optional=()):
+    """v must be a dict with every key in `required`, optionally keys in `optional`, nothing else."""
     if type(v) is not dict:
         raise Invalid(f"{where} must be an object")
     for k in v:
-        if k not in required:
+        if k not in required and k not in optional:
             raise Invalid(f"{where}: unknown field {k!r}")
     for k in required:
         if k not in v:
@@ -109,10 +109,12 @@ def reset_body(body):
         int_range(r["prep_seconds"], 0, None, w + ".prep_seconds")
     for i, c in enumerate(body["couriers"]):
         w = f"couriers[{i}]"
-        obj(c, ("courier_id", "location", "token"), w)
+        obj(c, ("courier_id", "location", "token"), w, optional=("capacity",))
         nonempty_str(c["courier_id"], w + ".courier_id")
         location(c["location"], w + ".location")
         nonempty_str(c["token"], w + ".token")
+        if "capacity" in c:
+            int_range(c["capacity"], 1, 4, w + ".capacity")
     for i, c in enumerate(body["customers"]):
         w = f"customers[{i}]"
         obj(c, ("customer_id", "token"), w)
@@ -163,6 +165,19 @@ def limit_param(query):
 
 def after_param(query):
     return _one(query, "after")
+
+
+def as_of_param(query, max_at):
+    """Stage 2 'Reading the past': a plain decimal integer 0..max_at (R11), or None when absent."""
+    v = _one(query, "as_of")
+    if v is None:
+        return None
+    if not v.isascii() or not v.isdigit():
+        raise Invalid("as_of must be an integer from 0 to the highest accepted at")
+    n = int(v)
+    if n > max_at:
+        raise Invalid("as_of must be an integer from 0 to the highest accepted at")
+    return n
 
 
 def status_param(query):

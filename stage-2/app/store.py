@@ -10,11 +10,12 @@ import os
 import threading
 import uuid
 
-from . import core
+from . import core, upgrade
 
 FORMAT = "dispatch-export"
-VERSION = 1
-_SALT = b"dispatch-stage-1-export:"
+VERSION = 2               # stage 2 exports v2; imports v2 and the stage-1 service's v1 (Upgrades)
+IMPORTABLE = (1, 2)
+_SALT = b"dispatch-stage-1-export:"  # unchanged since stage 1, so stage-1 documents verify
 
 
 def canonical(value) -> str:
@@ -200,15 +201,15 @@ class Store:
         state = self.st.to_doc()
         idem = self._idem_list(self.idem)
         return {"format": FORMAT, "version": VERSION, "state": state, "idem": idem,
-                "checksum": _checksum(state, idem)}
+                "checksum": _checksum(state, idem, VERSION)}
 
     def import_doc(self, doc):
         """Raise ValueError on anything not produced by export(); nothing changes then."""
         if type(doc) is not dict or set(doc) != {"format", "version", "state", "idem", "checksum"}:
             raise ValueError("not an export document")
-        if doc["format"] != FORMAT or doc["version"] != VERSION or type(doc["version"]) is not int:
+        if doc["format"] != FORMAT or type(doc["version"]) is not int or doc["version"] not in IMPORTABLE:
             raise ValueError("unknown format or version")
-        if type(doc["checksum"]) is not str or doc["checksum"] != _checksum(doc["state"], doc["idem"]):
+        if type(doc["checksum"]) is not str or doc["checksum"] != _checksum(doc["state"], doc["idem"], doc["version"]):
             raise ValueError("checksum mismatch")
         if type(doc["idem"]) is not list:
             raise ValueError("idem must be a list")
@@ -219,11 +220,17 @@ class Store:
                 raise ValueError("bad idempotency record")
             idem[(it[0], it[1], it[2])] = (it[3], it[4], it[5], it[6])
         try:
-            st = core.State.from_doc(doc["state"])
+            state = doc["state"]
+            if doc["version"] == 1:
+                state = upgrade.v1_to_v2(state)
+            st = core.State.from_doc(state)
         except Exception as e:  # any shape problem in the state document
             raise ValueError(f"bad state: {e}")
         self._replace(st, idem)
 
 
-def _checksum(state, idem) -> str:
-    return hashlib.sha256(_SALT + canonical({"state": state, "idem": idem}).encode()).hexdigest()
+def _checksum(state, idem, version) -> str:
+    """v1: exactly as the stage-1 service computed it. v2+: the version is covered too, so a v2 document relabelled
+    as v1 (or the reverse) fails."""
+    body = {"state": state, "idem": idem} if version == 1 else {"state": state, "idem": idem, "version": version}
+    return hashlib.sha256(_SALT + canonical(body).encode()).hexdigest()
