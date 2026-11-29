@@ -9,3 +9,5 @@
 - Time went to false failures from my own scenarios (refused orders, unseeded model after a raw reset); next stage: write the fake-service smoke test first.
 - Stage 3: scenarios must be policy-acceptable (courier at the restaurant, on-time delivery): five of my first failures were starting-policy refusals or a queued second order (ties go to the lowest courier_id), not product defects. Build scenarios against an independent model, then confirm the policy accepts them before committing.
 - A twin comparison (restart vs import of the same state, same follow-ups, byte for byte) is the cheapest way to catch lost server state; extend it with queued orders so the policy state matters.
+- Stage 4: the Monitor event log (history oracle) and the per-response model paid off: stage-4 behaviour passed first time against B1/B2. Keep modelling the whole contract in the client and let every scenario run through it.
+- Check-defect cycle again came from old expectations (S6.12, CON.1, UPG shapes): the supersession list must also grep every literal object shape in tests, not only the monitor.
