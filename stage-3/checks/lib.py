@@ -31,8 +31,8 @@ class R:
 ERR_CODES = {"unauthenticated", "forbidden", "not_found", "validation_failed", "stale_time", "no_capacity",
              "wrong_order", "wrong_state", "not_ready", "idempotency_key_reuse"}
 ORDER_KEYS = {"order_id", "customer_id", "restaurant_id", "dropoff", "price", "status", "placed_at", "ready_at",
-              "promised_by", "courier_id", "dispatched_at", "picked_up_at", "delivered_at"}
-COURIER_KEYS = {"courier_id", "status", "location", "order_id", "delivered_count", "capacity", "order_ids", "route"}
+              "promised_by", "courier_id", "dispatched_at", "picked_up_at", "delivered_at", "scheduled_for", "eta"}
+COURIER_KEYS = {"courier_id", "status", "location", "order_id", "delivered_count", "capacity", "order_ids", "route", "shift"}
 LEDGER_KEYS = {"order_id", "courier_id", "restaurant_id", "price", "restaurant", "courier", "platform"}
 SUMMARY_KEYS = {"at", "accepted", "delivered", "value", "restaurant_total", "courier_total", "platform_total"}
 
@@ -69,12 +69,13 @@ class Monitor:
         self.couriers = {}   # id -> dict(cap, held[list], route[list of (oid, action)], loc)
         self.orders = {}     # id -> dict(status, promised_by, rest_loc, drop, courier)
         self.rests = {}
+        self.max_at = 0
     def disable(self):
         self.known = False
     def seed(self, world):
         self.reset_model()
         self.rests = {r["restaurant_id"]: (r["location"]["x"], r["location"]["y"]) for r in world["restaurants"]}
-        self.couriers = {c["courier_id"]: {"cap": c.get("capacity", 1), "held": [], "route": [],
+        self.couriers = {c["courier_id"]: {"cap": c.get("capacity", 1), "held": [], "route": [], "shift": c.get("shift"),
                                             "loc": (c["location"]["x"], c["location"]["y"])} for c in world["couriers"]}
     @property
     def live(self):
@@ -161,6 +162,8 @@ class Monitor:
             raise Fail("courier %s order_ids %r != orders dispatched to it in dispatch order %r" % (c["courier_id"], c["order_ids"], m["held"]))
         if c["capacity"] != m["cap"]:
             raise Fail("courier %s capacity %r != %r" % (c["courier_id"], c["capacity"], m["cap"]))
+        if c["shift"] != m["shift"]:
+            raise Fail("courier %s shift %r != the reset's %r" % (c["courier_id"], c["shift"], m["shift"]))
         if (c["location"]["x"], c["location"]["y"]) != m["loc"]:
             raise Fail("courier %s location %r != stop of its last report %r" % (c["courier_id"], c["location"], m["loc"]))
 
@@ -171,6 +174,11 @@ class Monitor:
             raise Fail("%s: bad order status %r" % (where, o["status"]))
         for k in ("price", "placed_at", "ready_at", "promised_by"):
             if not is_int(o[k]): raise Fail("%s: %s must be an integer, got %r" % (where, k, o[k]))
+        if not (o["scheduled_for"] is None or is_int(o["scheduled_for"])): raise Fail("%s: scheduled_for must be null or an integer: %r" % (where, o["scheduled_for"]))
+        if o["status"] in ("dispatched", "picked_up"):
+            if not is_int(o["eta"]): raise Fail("%s: eta of a %s order must be an integer, got %r" % (where, o["status"], o["eta"]))
+        elif o["eta"] is not None:
+            raise Fail("%s: eta of a %s order must be null, got %r" % (where, o["status"], o["eta"]))
         if o["status"] == "placed":
             if not (o["courier_id"] is None and o["dispatched_at"] is None and o["picked_up_at"] is None and o["delivered_at"] is None):
                 raise Fail("%s: placed order carries dispatch fields: %r" % (where, o))
@@ -197,6 +205,9 @@ class Monitor:
         want = "idle" if not route else ("to_pickup" if route[0]["action"] == "pickup" else "to_dropoff")
         if c["status"] != want: raise Fail("%s: status %r must follow the first stop of the route %r" % (where, c["status"], route[:1]))
         if c["order_id"] != (route[0]["order_id"] if route else None): raise Fail("%s: order_id must be the first stop's order or null: %r" % (where, c))
+        sh = c["shift"]
+        if not (sh is None or (isinstance(sh, dict) and set(sh) == {"start", "end"} and is_int(sh["start"]) and is_int(sh["end"]))):
+            raise Fail("%s: shift must be null or {start, end} integers: %r" % (where, sh))
         held = set(c["order_ids"])
         needed = [x for x in route]
         if {x["order_id"] for x in route} != held: raise Fail("%s: route stops %r do not cover exactly the held orders %r" % (where, route, c["order_ids"]))
@@ -217,6 +228,11 @@ class Monitor:
             if r["courier_id"] in seen: raise Fail("Routes: a response names a courier at most once in routes: %r" % (routes,))
             seen.add(r["courier_id"])
 
+    @staticmethod
+    def on_shift(c, t):
+        sh = c["shift"]
+        return sh is None or (sh["start"] <= t < sh["end"])
+
     def _needed(self, held, picked):
         """exact multiset of stops a courier's route must hold"""
         out = []
@@ -233,6 +249,8 @@ class Monitor:
         return True
 
     def _apply(self, ds, routes, at, reporter, report, placed_order, courier_obj):
+        T = max(self.max_at, at) if is_int(at) else self.max_at      # dispatches are made at the highest accepted at
+        self.max_at = T
         before = {k: list(v["route"]) for k, v in self.couriers.items()}
         picked = {oid for oid, o in self.orders.items() if o["status"] == "picked_up"}
         if report is not None:
@@ -251,6 +269,8 @@ class Monitor:
         for d in ds:
             c = self.couriers.get(d["courier_id"]); o = self.orders.get(d["order_id"])
             if c is None or o is None: raise Fail("dispatch names an unknown courier/order: %r" % (d,))
+            if is_int(at) and not (self.on_shift(c, at) and self.on_shift(c, T)):
+                raise Fail("Shifts: dispatch to courier %s who is not on shift (shift %r) at request at=%r / dispatch time %r: %r" % (d["courier_id"], c["shift"], at, T, d))
             if len(c["held"]) >= c["cap"]:
                 raise Fail("§Capacity 3: dispatch to courier %s that already holds %d of capacity %d: %r" % (d["courier_id"], len(c["held"]), c["cap"], d))
             if o["status"] != "placed":
@@ -292,12 +312,12 @@ class Monitor:
                 raise Fail("Reports: courier order_ids %r != held %r" % (courier_obj["order_ids"], m["held"]))
         # §1.4 (idle = holds no order)
         if is_int(at):
-            idle = [k for k, v in self.couriers.items() if not v["held"]]
+            idle = [k for k, v in self.couriers.items() if not v["held"] and self.on_shift(v, at) and self.on_shift(v, T)]
             if idle:
                 for oid, o in self.orders.items():
-                    if o["status"] == "placed" and o["promised_by"] < at:
-                        raise Fail("§1.4: response at=%d leaves courier(s) %s holding nothing while order %s is undispatched past promised_by=%d"
-                                   % (at, idle[:3], oid, o["promised_by"]))
+                    if o["status"] == "placed" and o["promised_by"] < T:
+                        raise Fail("§1.4: response at=%d (dispatch time %d) leaves on-shift courier(s) %s holding nothing while order %s is undispatched past promised_by=%d"
+                                   % (at, T, idle[:3], oid, o["promised_by"]))
 
 
 class Svc:
@@ -367,7 +387,7 @@ class Svc:
             cid = r.get("courier_id")
             if cid not in self.leave: continue
             if r["stops"]:
-                if self.leave[cid] is None: self.leave[cid] = at
+                if self.leave[cid] is None: self.leave[cid] = self.hi      # dispatches are made at the highest accepted at
             else:
                 self.leave[cid] = None
 
@@ -496,9 +516,9 @@ def wide_world(n=60):
     return w
 
 
-def crec(cid, loc, cap=1, order_ids=(), route=(), delivered=0):
+def crec(cid, loc, cap=1, order_ids=(), route=(), delivered=0, shift=None):
     """expected stage-2 courier record"""
     route = [{"order_id": o, "action": a} for o, a in route]
     st = "idle" if not route else ("to_pickup" if route[0]["action"] == "pickup" else "to_dropoff")
     return {"courier_id": cid, "status": st, "location": loc, "order_id": route[0]["order_id"] if route else None,
-            "delivered_count": delivered, "capacity": cap, "order_ids": list(order_ids), "route": route}
+            "delivered_count": delivered, "capacity": cap, "order_ids": list(order_ids), "route": route, "shift": shift}

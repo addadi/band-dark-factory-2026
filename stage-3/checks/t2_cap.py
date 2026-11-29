@@ -163,7 +163,7 @@ def _(s):
 def _(s):
     rec, o1, o2 = two_held(s)
     s.tick(100)
-    r = s.report("c1", "picked_up", o1["order_id"], 50); eq((r.status, r.code), (409, "stale_time"), "stale beats state checks")
+    r = s.report("c1", "picked_up", o1["order_id"], 50); eq((r.status, r.code), (409, "not_ready"), "stage 3: at 50 is a late report (not stale: after dispatch, no previous report) -> state checks apply")
     r = s.cour("c1", "POST", "/couriers/c1/reports", {"event": "picked_up", "order_id": o1["order_id"], "at": 200, "x": 1}, key=s.key()); eq(r.status, 422)
 
 @test("GRD.1-guard-capacity-idle", "§1.4 (idle = holds no order): an accepted order past promised_by is dispatched in the response when a courier holds nothing; tick at at == promised_by (R2)", "implied")

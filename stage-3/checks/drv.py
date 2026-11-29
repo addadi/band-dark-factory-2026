@@ -13,7 +13,15 @@ class Driver:
         self.pay = {}
         self.info = {}      # order_id -> order object (static fields)
         self.reports = []   # (cid, event, oid, at)
+        self.dep_from = {c["courier_id"]: None for c in s.world["couriers"]}
         self.shared = 0     # legs travelled with n >= 2 orders on board
+
+    def rate(self, t):
+        tr = self.s.world.get("traffic") or [{"from": 0, "seconds_per_block": 20}]
+        r = tr[0]["seconds_per_block"]
+        for e in tr:
+            if e["from"] <= t: r = e["seconds_per_block"]
+        return r
 
     def order(self, oid):
         if oid not in self.info: self.info[oid] = self.s.get_order(oid)
@@ -37,7 +45,7 @@ class Driver:
             if not c["route"]: continue
             cid = c["courier_id"]; st = c["route"][0]; o = self.order(st["order_id"])
             where = (o["dropoff"]["x"], o["dropoff"]["y"]) if st["action"] == "dropoff" else self.restloc(o)
-            arr = self.leave[cid] + 20 * (abs(self.loc[cid][0] - where[0]) + abs(self.loc[cid][1] - where[1]))
+            arr = self.leave[cid] + self.rate(self.leave[cid]) * (abs(self.loc[cid][0] - where[0]) + abs(self.loc[cid][1] - where[1]))
             if st["action"] == "pickup": arr = max(arr, o["ready_at"])
             arr += self.slow.get(cid, 0)
             ev = "picked_up" if st["action"] == "pickup" else "delivered"
@@ -66,7 +74,8 @@ class Driver:
         self.loc[cid] = where
         if ev == "picked_up": self.onboard[cid].append(oid)
         else: self.onboard[cid].remove(oid)
-        self.leave[cid] = at if r.body["courier"]["route"] else None
+        self.leave[cid] = self.s.hi if r.body["courier"]["route"] else None
+        self.dep_from[cid] = where if r.body["courier"]["route"] else None
         return True
 
     def run(self, max_steps=5000, tick_every=60):

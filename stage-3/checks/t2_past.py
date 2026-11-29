@@ -25,7 +25,7 @@ def history_day(s):
 
 def exp_order(o, t):
     if o["placed_at"] > t: return None
-    e = dict(o)
+    e = dict(o); e["eta"] = None        # stage 3: eta is null in a read of the past
     for f in ("dispatched_at", "picked_up_at", "delivered_at"):
         if o[f] is not None and o[f] > t: e[f] = None
     if e["dispatched_at"] is None: e["courier_id"] = None

@@ -17,7 +17,7 @@ def _(s):
     s.tick(5000)
     r = s.tick(4999); eq((r.status, r.code), (409, "stale_time"), "tick")
     r = post(s, body(at=10)); eq((r.status, r.code), (409, "stale_time"), "order")
-    r = s.report("c1", "picked_up", "whatever", 10); eq((r.status, r.code), (409, "stale_time"), "report (stale beats wrong_order: §4 order)")
+    r = s.report("c1", "picked_up", "whatever", 10); eq((r.status, r.code), (409, "wrong_order"), "stage 3: a report's staleness is the courier's own previous report / dispatched_at, not the highest at; unknown order -> wrong_order")
     eq(s.tick(5000).status, 200, "equal at ok")
 
 @test("S3.3-tick-any-at", "§8 A tick is valid at any `at` (0, large, repeated)")
