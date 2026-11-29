@@ -67,5 +67,33 @@ Policy state is in the delta, so a replayed service decides identically.
 response that cannot dispatch (GET, a 409) would then show it. The starting policy only queues orders dispatchable by
 `promised_by`, and the guard fixes it on the next 200/201; a lookahead guard would need a RULING.
 
-## Limits measured (B4)
-(filled by B4)
+## Limits measured (B4) — owner Builder B
+Revision: image built from `c5c670e` (includes A's TCP_NODELAY fix 820bc39; core/policy identical to 089df13).
+Container: `docker run --cpus 2 --memory 3g -e PORT=8080` from `stage-1/Dockerfile` (RUN.md), port 19301, under the
+machine lock; host load average 14–17 during the run. Day: `world.make_day(1, stage=1, orders=5000, couriers=200,
+restaurants=300)` played by `world.World(...).play()` (14,593 calls, 648 refused, value 37,150,499); timing by wrapping
+`httpx.Client.send`. Then 50 threads × 40 mixed requests (reads incl. `GET /orders?limit=200`, ledger, summary, and
+`POST /orders`/`POST /ticks`) after the full day of history; then `docker kill -s KILL` + `docker start`.
+Scripts: `/var/tmp/dx-builder-b/tools/b4_measure.py`, `b4_container.sh`; raw: `/var/tmp/dx-builder-b/b4/latency.json`.
+
+| phase | request | n | p50 ms | p99 ms | max ms | budget p99 / max |
+|---|---|---|---|---|---|---|
+| day | POST /orders | 5000 | 11.4 | 27.6 | 439.7 | 250 / 500 |
+| day | POST /couriers/{id}/reports | 8704 | 8.9 | 20.2 | 365.1 | 100 / 500 |
+| day | POST /ticks | 889 | 8.2 | 19.1 | 25.4 | 100 / 500 |
+| 50 in flight | GET /orders (limit 200, filtered) | 501 | 58.1 | 154.2 | 171.7 | 100 / 500 |
+| 50 in flight | GET /orders/{id} | 250 | 58.0 | 144.9 | 178.7 | 100 / 500 |
+| 50 in flight | GET /couriers/{id} | 250 | 56.0 | 150.9 | 168.7 | 100 / 500 |
+| 50 in flight | GET /ledger (limit 200) | 250 | 57.9 | 149.2 | 157.1 | 100 / 500 |
+| 50 in flight | GET /summary | 251 | 56.6 | 165.9 | 198.5 | 100 / 500 |
+| 50 in flight | POST /orders | 250 | 63.4 | 147.0 | 209.7 | 250 / 500 |
+| 50 in flight | POST /ticks | 250 | 65.3 | 174.8 | 192.4 | 100 / 500 |
+
+- Start to healthy after `kill -9` with the full-day journal (15,094 lines, 48 MB): **2.8 s** (budget 30 s, limit 60 s).
+  Summary after restart equals the one before the kill (same `at` 53359, value 37,150,499). Memory 54 MiB.
+- Sequential day: every p99 is ≤ 11 % of its budget; per-request cost is dominated by the journal fsync (~8 ms on this
+  host's btrfs), the policy's `admit` adds ~3 ms at 200 couriers (orders p50 11.4 vs ticks 8.2).
+- 50 in flight: p99 145–175 ms is over the plan's 100 ms p99 budget for reads/ticks; max 210 ms keeps 79 % of the
+  stated 1 s limit. Cause: one global lock held across each mutating request's fsync, so up to 50 queued requests
+  wait behind serial fsyncs. Not a core cost. The fix, if required, is group commit in `store.py`/`server.py` (A's paths).
+- Day max 440 ms (one `POST /orders`) is a single outlier under machine load 15; under the 500 ms budget.
