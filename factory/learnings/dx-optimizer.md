@@ -16,3 +16,14 @@
 - Chaotic dynamics: small policy changes move single days ±1% either way. "Beats start on every day" needs a margin,
   not a tie-break tweak.
 - Builder A review of 734824a: no findings. Constraint for any policy_opt: st.policy stays JSON-only (journaled each request, replayed after restart, so the same history must give the same decisions), and admit changes it only when it returns True.
+
+## Stage 2
+- What worked: the stand-in core was written from the contract before B1 landed, and it gave the same values as B's core on
+  all 10 days, so I measured from the minute B1 landed. Progress notes every ~10 min via `band send`.
+- Run the held-out days in parallel by size (largest days ~100 s each in-process); 20 days take ~8 min on 4 processes.
+- Day-to-day value is chaotic: a small rule change (capacity counted from dispatch) gains on 15/20 held-out days and
+  loses 0.15% on one, because refusals shift. Two variants lost on the same day (typical s102).
+- Scoring note for the Lead (not acted on; my mandate reverts any held-out loss): the judge scores a day below
+  start as 0, and start itself scores 0 on every day, so a candidate below start on some days never scores below start.
+  Under the mandate a candidate still has to clear every held-out day.
+- Never `pgrep -f`/kill by a pattern that also matches my own shell's command line (it killed my shell). Kill by PID from a file.
