@@ -14,6 +14,7 @@ human message. Every line of product code, every test and every verdict in this 
 | Tests written before the code | `stage-N/checks/`, git history | Tester suites 80 / 116 / 142 / 180 tests, all passing at each accepted revision; each stage's first test batches committed before the code they judge (stage 1: two batches at T+7–9, first code at T+10) |
 | How bad work was caught | `factory/stage-N/verdicts/`, `FAULTS.md`, `RULINGS.md` | planted faults caught 16/17, 15/18, 16/22, 22/26 (survivors turned into new tests by rulings); Tester BLOCKs fixed within minutes; peer reviews that changed code; an Auditor BLOCK fixed and re-verified in 3 min |
 | Presentation | `docs/presentation.pdf` (14 slides; HTML source `docs/presentation.html`) | design, cost, bad results caught, stage reached, what hurt the score, v8 |
+| Video (1:45) | https://youtu.be/47BEhV9blNI | the room in the Band console (the one dispatch, the Lead's handoff with the spec, the band's messages, the FINAL REPORT), the console the band built, and the deck's numbers; narrated |
 | How the factory works | `FACTORY.md`, `mandates/` | six seats, generic mandates (no track words), one shared protocol, two gates |
 | Spend | `usage.json` | claude-opus-5-5: 0.81 M output tokens (4 seats); claude-sonnet-5-5: 0.56 M output tokens (2 seats); details in usage.json |
 
