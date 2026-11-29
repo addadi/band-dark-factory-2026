@@ -80,4 +80,10 @@ Planted faults caught per stage: 16/17, 15/18, 16/22, 22/26. Tester suites: 80, 
   behaviour, with no broken scenario and no slow request; a losing scenario is a lead, not a veto. In the parallel v6
   run the Lead reached the same reading on its own (a ruling in its stage 2).
 - The time sinks the run itself measured are in `factory/stage-2/RETRO.md`, `stage-3/RETRO.md` and `stage-4/RETRO.md`; the largest was waiting on the full-volume measurement before the freeze.
+- Run the Auditor's battery on passed slices before the freeze, so the stage gate only re-runs it at the exact
+  revision (stage 4 waited 26 min on it after the freeze).
+- Full-volume measurement first, in the container, on a quiet machine (the stage-3 retrospective rule, made standing);
+  shared-machine load caused a 932 ms spike and re-measurements.
+- A second harness. We tried OpenCode seats on GLM 5.4: Band refused their commands because it could not match the
+  OpenCode process to the agent, so these mandates are proven on Claude Code only. Next: a harness-neutral protocol.
 - Budget the account: both full runs hit usage limits, not limits of the work. This run lost 72 min in stage 4 to it.
