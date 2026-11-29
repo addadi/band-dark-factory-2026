@@ -106,3 +106,6 @@ None: stage 1 has no earlier accepted version.
 | O2 | value | Optimizer | `app/policy_opt.py`, `factory/stage-1/VALUE.md`, `factory/stage-1/optimizer/` | B3 runs |
 
 Builder A reviews B's and the Optimizer's commits; Builder B reviews A's. Tester checks each slice on its `READY`.
+
+## Updates
+- 13:57 O2 narrowed (Optimizer silent since 13:36, all other slices passed): VALUE.md zero mark + RESULT by 14:10; switch to "opt" only if it beats start on every yardstick and held-out day with slowest request < 500 ms; otherwise freeze with POLICY="start", candidate carries to stage 2.
