@@ -1,0 +1,24 @@
+{
+  "workspace": "/var/tmp/band-v7/result",
+  "sessions": 6,
+  "models": {
+    "claude-sonnet-5-5": {
+      "input": 844,
+      "cache_write": 2308146,
+      "cache_read": 106416060,
+      "output": 561533,
+      "first": "2026-11-29T11:36:25.130Z",
+      "last": "2026-11-29T15:31:29.827Z",
+      "sessions": 2
+    },
+    "claude-opus-5-5": {
+      "input": 2196,
+      "cache_write": 4267319,
+      "cache_read": 247119407,
+      "output": 814283,
+      "first": "2026-11-29T11:32:46.535Z",
+      "last": "2026-11-29T15:32:25.335Z",
+      "sessions": 4
+    }
+  }
+}
