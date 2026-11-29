@@ -44,7 +44,8 @@ class RoleTable(unittest.TestCase):
 
     def test_tokens(self):
         st = FakeState()
-        for header in (None, "", "Bearer", "Bearer ", "Basic tc", "tc", "Bearer nope"):
+        for header in (None, "", "Bearer", "Bearer ", "Basic tc", "tc", "Bearer nope", "Bearer  tc", "Bearer tc ",
+                       "Bearer\ttc", "Bearertc", "Bearer TC", " Bearer tc"):
             with self.subTest(header=header):
                 with self.assertRaises(Fail) as cm:
                     authenticate(st, header)

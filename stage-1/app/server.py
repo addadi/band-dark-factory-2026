@@ -76,9 +76,9 @@ MUTATING = {"place_order", "report", "tick"}
 def authenticate(st, header):
     if not header:
         raise Fail(401, "unauthenticated", "missing bearer token")
-    scheme, _, token = header.strip().partition(" ")
-    token = token.strip()
-    if scheme.lower() != "bearer" or not token:
+    # exact token after "Bearer " (scheme case-insensitive); no other normalisation: " tops" is not "tops" (§5)
+    scheme, token = header[:7], header[7:]
+    if scheme.lower() != "bearer " or not token:
         raise Fail(401, "unauthenticated", "missing bearer token")
     who = st.tokens.get(token)
     if who is None:
