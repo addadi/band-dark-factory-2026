@@ -127,6 +127,21 @@ class CheckOrder(Base):
         self.assertEqual(self.s.req("POST", "/ticks", {"at": 60}, token="op", key="t2")[0], 200)
 
 
+class Queries(Base):
+    def test_query_422(self):  # §6, §9: every read refusal is 422 validation_failed, never 500
+        self.order(key="k")
+        for path in ("/orders?after=nope", "/orders?after=", "/orders?limit=0", "/orders?limit=201",
+                     "/orders?limit=x", "/orders?status=idle", "/ledger?after=nope", "/ledger?after=o000001",
+                     "/ledger?limit=0", "/ledger?limit=201"):
+            with self.subTest(path=path):
+                r = self.s.req("GET", path, token="op")
+                self.assertEqual((r[0], code(r)), (422, "validation_failed"))
+        for path in ("/orders?limit=1", "/orders?limit=200", "/orders?status=placed", "/orders?after=o000001",
+                     "/ledger?limit=200", "/orders?unknown=1"):
+            with self.subTest(path=path):
+                self.assertEqual(self.s.req("GET", path, token="op")[0], 200)
+
+
 class Idempotency(Base):
     def test_replay_changes_nothing(self):
         a = self.order(key="k")

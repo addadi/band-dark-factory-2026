@@ -227,6 +227,8 @@ class Handler(BaseHTTPRequestHandler):
                 status, body = self._handle_locked(name, args, query, raw, path)
             except Fail as f:
                 status, body = err(f.status, f.code, f.message)
+            except core.Refusal as r:  # a refusal from a read (e.g. unknown `after`); core changed nothing
+                status, body = err(r.status, r.code, r.message)
             except Exception:
                 traceback.print_exc(file=sys.stderr)
                 status, body = err(500, "internal", "internal error")
