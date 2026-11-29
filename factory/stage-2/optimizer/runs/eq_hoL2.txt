@@ -1,0 +1,2 @@
+{"seed": 103, "size": "largest", "value": 41246441, "error": null, "admits": 5000, "ref_ms_total": 54868, "fast_ms_total": 22100, "ref_max_ms": 37.8, "fast_max_ms": 91.5}
+{"seed": 104, "size": "largest", "value": 40555092, "error": null, "admits": 5000, "ref_ms_total": 43979, "fast_ms_total": 16756, "ref_max_ms": 33.2, "fast_max_ms": 91.4}

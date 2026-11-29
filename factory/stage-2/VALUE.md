@@ -75,3 +75,15 @@ opt %: min 47.96, mean 81.06; start %: min 46.93, mean 80.56
 
 ## Slowest request (in-process policy + core)
 start 177.7 ms, o1 189.0 ms (largest days). Over HTTP / in the container: Builder B's B3 numbers.
+
+## O3 — decision-identical faster policy_start (prepared, not committed to the product)
+`optimizer/cand/start_fast.py`: same file as policy_start except `best_insertion`. It computes the walk state after each
+plan prefix once (`_init`/`_step`), then for each pickup position extends one state through the dropoff positions:
+O(n²) steps per courier instead of O(n³), with the same steps in the same order.
+Equivalence: `checkrun.py` with `cand/check_fast.py` asserts on every admit that both `best_insertion`s return the
+same result. Over 30 days (10 tuning + 20 held-out) and 81,240 admits: no mismatch, and every day's value equals the
+start runs above. Admit time over the 30 days: 553 s → 199 s. Worst single admit (fast measured first, typical s11):
+5.8 ms vs 21.2 ms. Measured second, the fast version's max (≤109 ms) includes GC triggered by the reference call.
+Capacity 4 for all 200 couriers (largest s11, `cap4.py`), policy_start as committed: POST /orders p99 20.5 ms,
+max 111 ms in-process.
+Commit condition (PLAN O3): only if B3's container timing attributes a request over 500 ms to the policy.

@@ -1,0 +1,10 @@
+{"seed": 11, "size": "small", "value": 128853, "error": null, "admits": 40, "ref_ms_total": 2, "fast_ms_total": 1, "ref_max_ms": 0.2, "fast_max_ms": 0.1}
+{"seed": 12, "size": "small", "value": 277034, "error": null, "admits": 40, "ref_ms_total": 2, "fast_ms_total": 1, "ref_max_ms": 0.1, "fast_max_ms": 0.1}
+{"seed": 11, "size": "typical", "value": 24688640, "error": null, "admits": 3000, "ref_ms_total": 20319, "fast_ms_total": 8472, "ref_max_ms": 22.2, "fast_max_ms": 105.2}
+{"seed": 12, "size": "typical", "value": 24038468, "error": null, "admits": 3000, "ref_ms_total": 18245, "fast_ms_total": 7292, "ref_max_ms": 20.7, "fast_max_ms": 61.4}
+{"seed": 11, "size": "largest", "value": 41559718, "error": null, "admits": 5000, "ref_ms_total": 48537, "fast_ms_total": 19188, "ref_max_ms": 34.7, "fast_max_ms": 64.4}
+{"seed": 12, "size": "largest", "value": 41685769, "error": null, "admits": 5000, "ref_ms_total": 42407, "fast_ms_total": 16075, "ref_max_ms": 28.4, "fast_max_ms": 58.5}
+{"seed": 11, "size": "tight", "value": 20731375, "error": null, "admits": 5000, "ref_ms_total": 19578, "fast_ms_total": 5154, "ref_max_ms": 8.5, "fast_max_ms": 45.1}
+{"seed": 12, "size": "tight", "value": 21774788, "error": null, "admits": 5000, "ref_ms_total": 20843, "fast_ms_total": 5087, "ref_max_ms": 11.5, "fast_max_ms": 33.4}
+{"seed": 11, "size": "light", "value": 4266500, "error": null, "admits": 500, "ref_ms_total": 374, "fast_ms_total": 306, "ref_max_ms": 1.5, "fast_max_ms": 1.6}
+{"seed": 12, "size": "light", "value": 4489700, "error": null, "admits": 500, "ref_ms_total": 378, "fast_ms_total": 297, "ref_max_ms": 1.4, "fast_max_ms": 1.7}
