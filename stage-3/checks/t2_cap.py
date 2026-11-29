@@ -180,34 +180,47 @@ def _(s):
     eq(r.body["dispatches"], [{"courier_id": idle[0], "order_id": o2["order_id"]}])
     check(any(x["courier_id"] == idle[0] for x in r.body["routes"]), "the dispatched courier has a routes item (R10)")
 
-@test("CAP.6-restart-keeps-policy-state", "§2 + §11: after a kill -9 restart the service continues exactly as the exporter would have (policy plans survive the journal replay): same follow-ups, same responses")
+@test("CAP.6-restart-keeps-policy-state", "§2 + §11: after a kill -9 restart the service continues exactly as the exporter would have: with orders planned but not yet dispatched, the same deliveries produce the same dispatches, routes and state (policy plans survive the journal replay)")
 def _(s):
-    import os, json
-    from t2_cap import cap_world as _cw
+    import os, json, copy
     from t_s2 import restart
     if not os.environ.get("RESTART_CMD"): raise Skip("RESTART_CMD not set")
-    w = wide_world(6)
-    for i, c in enumerate(w["couriers"]): c["capacity"] = 1 + i % 3
+    w = wide_world(3)
+    for i, c in enumerate(w["couriers"]): c["capacity"] = 1 + (i % 2)
     s.reset(w)
-    for i in range(24):
-        s.order("u1" if i % 2 else "u2", "r1", {"x": 14 + i % 9, "y": 16 + i % 5}, 7000 + 13 * i, 5 * i)
+    queued = 0
+    for i in range(14):
+        r = s.order("u1" if i % 2 else "u2", "r1", {"x": 14 + i % 7, "y": 15 + i % 3}, 9000 + 13 * i, 4 * i)
+        check(r.status in (201, 409), repr(r))
+    queued = len([o for o in s.all_orders() if o["status"] == "placed"])
+    if queued < 2: raise Skip("scenario: fewer than two orders planned but undispatched (%d)" % queued)
     d = Driver(s)
-    for _ in range(10): d.step()
+    for _ in range(3): d.step()
+    queued = len([o for o in s.all_orders() if o["status"] == "placed"])
+    check(queued >= 1, "scenario: orders still planned and undispatched after a few reports")
     doc = s.call("GET", "/_test/export"); eq(doc.status, 200)
-    def follow(tag):
+    saved = (copy.deepcopy(s.leave), s.hi, copy.deepcopy(d.loc), copy.deepcopy(d.onboard), copy.deepcopy(d.dep_from), copy.deepcopy(d.pay), copy.deepcopy(d.info), len(d.reports))
+    def finish(tag):
         out = []
-        for i in range(8):
-            out.append(s.order("u1" if i % 2 else "u2", "r1", {"x": 20 + i, "y": 18}, 7100 + i, s.hi + 7, key=tag + "o%d" % i).raw)
-        dd = Driver(s); dd.leave = dict(s.leave)
-        out.append(s.tick(s.hi + 60, key=tag + "t").raw)
+        s.listeners.append(lambda at, resp: out.append(resp.raw))
+        for i in range(6):
+            r = s.order("u1" if i % 2 else "u2", "r1", {"x": 20 + i, "y": 18}, 9100 + i, s.hi + 3, key=tag + "o%d" % i); out.append(r.raw)
+        steps = 0
+        while d.step() and steps < 200: steps += 1
+        s.listeners.pop()
         out.append(json.dumps([s.get_courier(c["courier_id"]) for c in s.world["couriers"]], sort_keys=True).encode())
         out.append(json.dumps(s.all_orders(), sort_keys=True).encode())
+        out.append(json.dumps(s.all_ledger(), sort_keys=True).encode())
         return out
-    base_hi = s.hi
+    def restore():
+        s.leave.clear(); s.leave.update(saved[0]); s.hi = saved[1]
+        d.loc.clear(); d.loc.update(saved[2]); d.onboard.clear(); d.onboard.update(saved[3]); d.dep_from.clear(); d.dep_from.update(saved[4])
+        d.pay.clear(); d.pay.update(saved[5]); d.info.clear(); d.info.update(saved[6]); del d.reports[saved[7]:]
     restart(s)
-    run_restart = follow("R-")
-    s.hi = base_hi
+    run_restart = finish("R-")
     eq(s.call("POST", "/_test/import", raw=doc.raw).status, 204)
-    run_import = follow("R-")
+    restore()
+    run_import = finish("R-")
+    eq(len(run_restart), len(run_import), "same number of responses")
     for i, (a, b) in enumerate(zip(run_restart, run_import)):
-        eq(a, b, "follow-up response #%d differs between the restarted service and an import of the same state" % i)
+        eq(a, b, "response #%d differs between the restarted service and an import of the same state (policy plans lost in the journal?)" % i)
