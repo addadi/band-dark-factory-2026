@@ -72,6 +72,7 @@ class Monitor:
         self.orders = {}
         self.rests = {}
         self.max_at = 0
+        self.events = []     # (order_id, at, kind, courier_id) in the order things happened: the history oracle
     def disable(self):
         self.known = False
     def seed(self, world):
@@ -116,6 +117,7 @@ class Monitor:
             o = b["order"]
             self.orders[o["order_id"]] = {"status": "placed", "promised_by": o["promised_by"], "rest": o["restaurant_id"], "rest2": o["second_restaurant_id"],
                                           "drop": (o["dropoff"]["x"], o["dropoff"]["y"]), "courier": None, "p1": False, "p2": False}
+            self.events.append((o["order_id"], req.get("at"), "placed", None))
             self._apply(b["dispatches"], b["routes"], req.get("at"), None, None, o, None, None)
         elif p.startswith("/orders/") and p.endswith("/cancel") and resp.status == 200:
             if not (isinstance(b, dict) and set(b) == {"order", "dispatches", "routes"}):
@@ -288,7 +290,7 @@ class Monitor:
         if cancel_oid is not None:
             o = self.orders.get(cancel_oid)
             if o is None or o["status"] != "placed": raise Fail("Cancellations: a cancel was accepted for an order that is %r" % (o and o["status"]))
-            o["status"] = "cancelled"
+            o["status"] = "cancelled"; self.events.append((cancel_oid, at, "cancelled", None))
         if report is not None:
             ev, oid = report
             c = self.couriers[reporter]
@@ -300,6 +302,7 @@ class Monitor:
                 o = self.orders[oid]
                 last = {"event": ev, "oid": oid, "prev_loc": c["loc"], "index": c["held"].index(oid), "ds": []}
                 c["route"].pop(0)
+                self.events.append((oid, at, ev, reporter))
                 if ev == "picked_up": o["p1"] = True; c["loc"] = self.rests[o["rest"]]; o["status"] = self._status_of(o)
                 elif ev == "second_picked_up": o["p2"] = True; c["loc"] = self.rests[o["rest2"]]; o["status"] = self._status_of(o)
                 else: o["status"] = "delivered"; c["held"].remove(oid); c["loc"] = o["drop"]
@@ -309,7 +312,7 @@ class Monitor:
                 c["offline"] = True
                 back = [x for x in c["held"] if not self.orders[x]["p1"] and not self.orders[x]["p2"]]
                 for x in back:
-                    self.orders[x]["status"] = "placed"; self.orders[x]["courier"] = None; c["held"].remove(x)
+                    self.orders[x]["status"] = "placed"; self.orders[x]["courier"] = None; c["held"].remove(x); self.events.append((x, at, "returned", None))
                 c["route"] = [s for s in c["route"] if s[0] not in back]
                 c["last"] = {"event": "offline"}
             elif ev == "undo":
@@ -318,9 +321,12 @@ class Monitor:
                     raise Fail("Undo: an undo was accepted although the courier's last report was %r (order %r)" % (last and last.get("event"), oid))
                 act = {"picked_up": "pickup", "second_picked_up": "second_pickup", "delivered": "dropoff"}[last["event"]]
                 o = self.orders[oid]
+                for i in range(len(self.events) - 1, -1, -1):          # the undone stop was never made
+                    if self.events[i][0] == oid and self.events[i][2] == last["event"]:
+                        del self.events[i]; break
                 for x in last["ds"]:
                     if x in c["held"] and x != oid:
-                        self.orders[x]["status"] = "placed"; self.orders[x]["courier"] = None; c["held"].remove(x)
+                        self.orders[x]["status"] = "placed"; self.orders[x]["courier"] = None; c["held"].remove(x); self.events.append((x, at, "returned", None))
                 c["route"] = [s for s in c["route"] if s[0] in c["held"] or s[0] == oid]
                 if last["event"] == "picked_up": o["p1"] = False
                 elif last["event"] == "second_picked_up": o["p2"] = False
@@ -342,7 +348,7 @@ class Monitor:
                 raise Fail("§1.1/§Capacity 3: dispatch of an order that is %s (must be placed): %r" % (o["status"], d))
             c["held"].append(d["order_id"]); o["courier"] = d["courier_id"]
             c["route"] += [(d["order_id"], "pickup")] + ([(d["order_id"], "second_pickup")] if o["rest2"] else []) + [(d["order_id"], "dropoff")]
-            o["status"] = "dispatched"
+            o["status"] = "dispatched"; self.events.append((d["order_id"], T, "dispatched", d["courier_id"]))
             if c["last"] and c["last"]["event"] in ("picked_up", "second_picked_up", "delivered"): c["last"]["ds"].append(d["order_id"])
         # routes
         for r in routes:

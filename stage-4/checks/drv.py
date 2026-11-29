@@ -14,6 +14,7 @@ class Driver:
         self.info = {}      # order_id -> order object (static fields)
         self.reports = []   # (cid, event, oid, at)
         self.dep_from = {c["courier_id"]: None for c in s.world["couriers"]}
+        self.last_leg = {}
         self.shared = 0     # legs travelled with n >= 2 orders on board
 
     def rate(self, t):
@@ -69,10 +70,13 @@ class Driver:
         blocks = abs(self.loc[cid][0] - where[0]) + abs(self.loc[cid][1] - where[1])
         n = len(self.onboard[cid])
         if n >= 2 and blocks > 0: self.shared += 1
-        for o2 in self.onboard[cid]: self.pay[o2] = self.pay.get(o2, 0) + 10 * blocks // n
+        incs = {o2: 10 * blocks // n for o2 in self.onboard[cid]} if n else {}
+        snap = {"cid": cid, "ev": ev, "oid": oid, "prev_loc": self.loc[cid], "onboard": list(self.onboard[cid]), "incs": incs, "prev_dep": self.dep_from[cid], "prev_leave": self.leave[cid]}
+        for o2, v in incs.items(): self.pay[o2] = self.pay.get(o2, 0) + v
         r = self.s.report(cid, ev, oid, at)
         eq(r.status, 200, "report %s %s %s at %d: %r" % (cid, ev, oid, at, r))
         self.reports.append((cid, ev, oid, at))
+        self.last_leg[cid] = snap
         self.loc[cid] = where
         if ev in ("picked_up", "second_picked_up"):
             if oid not in self.onboard[cid]: self.onboard[cid].append(oid)     # on board from its first pickup, either kind
@@ -80,6 +84,17 @@ class Driver:
         self.leave[cid] = self.s.hi if r.body["courier"]["route"] else None
         self.dep_from[cid] = where if r.body["courier"]["route"] else None
         return True
+
+    def undo_last(self, cid, at):
+        """the courier's app takes back its last stop report: the model puts back what that report changed"""
+        sn = self.last_leg.pop(cid)
+        r = self.s.undo(cid, sn["oid"], at)
+        eq(r.status, 200, "undo %r: %r" % (sn, r))
+        for o2, v in sn["incs"].items(): self.pay[o2] = self.pay.get(o2, 0) - v
+        self.onboard[cid] = list(sn["onboard"]); self.loc[cid] = sn["prev_loc"]
+        self.dep_from[cid] = sn["prev_loc"]; self.leave[cid] = self.s.hi
+        if self.reports and self.reports[-1][:3] == (cid, sn["ev"], sn["oid"]): self.reports.pop()
+        return r
 
     def run(self, max_steps=5000, tick_every=60):
         """drive until nobody has a route; if orders still wait, tick (guard dispatches by promised_by)"""
