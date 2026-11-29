@@ -203,6 +203,7 @@ class Svc:
         self.n = itertools.count(1)
         self.tag = "k%d-" % (os.getpid() % 100000)
         self.world = None
+        self.seen_keys = {}
         self.lock = threading.Lock()
 
     def key(self):
@@ -231,8 +232,24 @@ class Svc:
             conn.close()
         if monitor:
             req = body if isinstance(body, dict) else {}
+            if not req and raw is not None:
+                try: req = json.loads(raw)
+                except Exception: req = {}
+                if not isinstance(req, dict): req = {}
             with self.lock:
-                self.mon.observe(method, path, req, resp)
+                rk = (token, key, path)
+                replay = False
+                if key is not None and resp.status in (200, 201):
+                    if self.seen_keys.get(rk) == resp.raw:
+                        replay = True        # a replayed response: the model already applied it
+                    else:
+                        self.seen_keys[rk] = resp.raw
+                if replay:
+                    was, self.mon.paused = self.mon.paused, True
+                    try: self.mon.observe(method, path, req, resp)
+                    finally: self.mon.paused = was
+                else:
+                    self.mon.observe(method, path, req, resp)
         return resp
 
     # ---- world
@@ -241,6 +258,7 @@ class Svc:
         r = self.call("POST", "/_test/reset", body=w)
         eq(r.status, 204, "POST /_test/reset")
         self.world = w
+        self.seen_keys = {}
         self.mon.couriers = {c["courier_id"]: ["idle", None] for c in w["couriers"]}
         return w
 
