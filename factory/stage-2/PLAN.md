@@ -88,3 +88,4 @@ Auditor: stage audit, faults, console screens in `factory/stage-2/screens/`.
 
 ## Updates
 - 14:24 Ownership: Builder A also owns `factory/stage-2/design/` (console design notes and screenshots, 8362d9f).
+- 14:33 O3 (Optimizer): prepare a decision-identical faster `policy_start` (identical admits/dispatches/routes on 10 tuning + 20 held-out days); commit only if B3 container timing attributes a request > 500 ms to the policy; READY to the Tester, Builder A reviews. Selector stays "start" (RESULT 0fe57ff: candidate lost held-out s102 by 0.15%).
