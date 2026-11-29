@@ -9,3 +9,5 @@ R3 — §10 "same body". Basis: `implied` — a body is JSON, so equality is of 
 R4 — §10 which first responses are stored. Basis: `implied` from the check order (§4: the repeated key is checked after the body and before `stale_time`). Outcome: every response produced from that step on is stored and replayed (`409 stale_time`, `wrong_order`, `wrong_state`, `not_ready`, `no_capacity`, `200`, `201`); `401/403/404/422` are never stored.
 
 R5 — §6 order ids. Basis: `silent` → `o` + 6-digit zero-padded sequence, so string order equals creation order.
+
+R6 — §6/§8 a 201 that dispatches its own new order. Basis: `explicit` §6 "If this response dispatches the order itself, the order in it already shows `dispatched`". Outcome: the order created by a `POST /orders` response is a known, accepted, undispatched order for that response's own `dispatches`; a check that rejects it is a check defect, and the Tester fixes it (reported by Builder B against `stage-1/checks/lib.py` at 089df13d76b223e7c6b9d87133b09b91a6db9c18).
